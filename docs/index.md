@@ -33,6 +33,26 @@ Rotating 1080p Landscape Screensaver
 
 ---
 
+## Quick Install (Automated Script)
+
+Already enabled **ADB Debugging** (Step 1) and connected via `adb connect <FIRE_TV_IP>:5555` (Step 2)? Run the one-line installer below to automatically debloat, download and install the latest Glass Dock release, configure the Home button redirect, disable ADB debugging, and reboot your Fire TV:
+
+=== "macOS / Linux (Bash)"
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/leolion3/GlassDock/main/install.sh | bash
+```
+
+=== "Windows (PowerShell)"
+
+```powershell
+irm "https://raw.githubusercontent.com/leolion3/GlassDock/main/install.ps1" | iex
+```
+
+!!! info "Prefer to do it manually? Skip the script and follow Steps 1–6 below to review and run every command yourself."
+
+---
+
 ## Step 1: Enable Developer Mode on Fire TV
 
 Before your computer can talk to your Fire TV Stick, you need to unlock the hidden Developer Options
@@ -125,37 +145,140 @@ bob-dispatch-prod-eu.amazon.com
 
 ---
 
-## Step 4: Disable Built-in Amazon Bloatware (Optional)
+## Step 4: Debloat, Optimize & Speed Up Fire TV (Optional)
 
-You can safely disable unused Amazon bloatware to free up RAM and speed up the Stick.
+You can safely speed up UI animations, restrict background RAM usage, and disable unused Amazon
+bloatware, telemetry, and OTA update services.
 
-!!! warning "Important Note for ARD / ZDF Mediathek Users: Do **not** blindly disable Amazon's system WebView or media/account services. Disabling those underlying services will cause **ARD Mediathek** and **ZDF Mediathek** to fail to load or crash on startup. Stick strictly to the safe list below."
+!!! warning "Important Note for ARD / ZDF Mediathek Users: Do **not** blindly disable Amazon's system WebView or media/account services. Disabling those underlying services will cause **ARD Mediathek** and **ZDF Mediathek** to fail to load or crash on startup. Stick strictly to the safe list below (and skip the ARD Mediathek line if you use it)."
 
-Copy and paste these commands into your terminal:
+### 1. Speed Up UI Animations
+
+Cuts window, transition, and animator durations in half (`0.5x`) so navigation feels noticeably snappier:
 
 ```bash
-# Disable Amazon Freevee, Music, Photos, Games, Shop & News
+adb shell settings put global window_animation_scale 0.5
+adb shell settings put global transition_animation_scale 0.5
+adb shell settings put global animator_duration_scale 0.5
+```
+
+### 2. Restrict Background Activity (Free Up RAM)
+
+Stops streaming apps, Amazon storefront/helper services, and telemetry emitters from running in the
+background when you aren't actively using them:
+
+```bash
+# Streaming apps (stops background preloading/RAM hogging)
+adb shell cmd appops set com.netflix.ninja RUN_IN_BACKGROUND ignore
+adb shell cmd appops set com.disney.disneyplus RUN_IN_BACKGROUND ignore
+adb shell cmd appops set com.amazon.firetv.youtube RUN_IN_BACKGROUND ignore
+
+# Amazon storefront, Whisperlink, and background helper services
+adb shell cmd appops set com.amazon.firebat RUN_IN_BACKGROUND ignore
+adb shell cmd appops set com.amazon.venezia RUN_IN_BACKGROUND ignore
+adb shell cmd appops set com.amazon.ceviche RUN_IN_BACKGROUND ignore
+adb shell cmd appops set com.amazon.prism.android.service RUN_IN_BACKGROUND ignore
+adb shell cmd appops set com.amazon.whisperlink.core.android RUN_IN_BACKGROUND ignore
+
+# Alexa & telemetry background emitters
+adb shell cmd appops set com.amazon.vizzini RUN_IN_BACKGROUND ignore
+adb shell cmd appops set com.amazon.neo.minerva RUN_IN_BACKGROUND ignore
+adb shell cmd appops set com.amazon.device.telemetry.emitter RUN_IN_BACKGROUND ignore
+```
+
+### 3. Disable OTA System Updates
+
+Prevents Fire OS from downloading or applying firmware updates on-device (best paired with the DNS
+blocklist in Step 3):
+
+```bash
+adb shell pm disable-user --user 0 com.amazon.device.software.ota
+adb shell pm disable-user --user 0 com.amazon.device.software.ota.override
+adb shell pm disable-user --user 0 com.amazon.settings.systemupdates
+```
+
+### 4. Disable Telemetry, Ads, ACR & Diagnostics
+
+Disables Automatic Content Recognition (ACR), ad tracking, recommendation engines, and diagnostic
+loggers:
+
+```bash
+adb shell pm disable-user --user 0 com.amazon.tv.acr
+adb shell pm disable-user --user 0 com.amazon.ftvads.deeplinking
+adb shell pm disable-user --user 0 com.amazon.hybridadidservice
+adb shell pm disable-user --user 0 com.amazon.advertisingidsettings
+adb shell pm disable-user --user 0 com.amazon.media.recommendations
+adb shell pm disable-user --user 0 com.amazon.dp.logger
+adb shell pm disable-user --user 0 com.amazon.perfcollection
+adb shell pm disable-user --user 0 com.amazon.perfc
+adb shell pm disable-user --user 0 com.amazon.wirelessmetrics.service
+adb shell pm disable-user --user 0 com.amazon.device.crashmanager
+adb shell pm disable-user --user 0 com.amazon.device.logmanager
+adb shell pm disable-user --user 0 com.amazon.device.metrics
+adb shell pm disable-user --user 0 com.amazon.tcomm
+adb shell pm disable-user --user 0 com.amazon.client.metrics
+```
+
+### 5. Disable Alexa Voice & Background Services
+
+Skip this block if you actively use the Alexa voice button on your remote:
+
+```bash
+adb shell pm disable-user --user 0 com.amazon.vizzini
+adb shell pm disable-user --user 0 com.amazon.alexamediaplayer.runtime.ftv
+adb shell pm disable-user --user 0 com.amazon.tv.alexanotifications
+adb shell pm disable-user --user 0 com.amazon.tv.alexaalerts
+adb shell pm disable-user --user 0 com.amazon.alexadirectivebrokerservice
+adb shell pm disable-user --user 0 com.amazon.alexa.datastore.app
+```
+
+### 6. Disable Built-in Amazon & Pre-installed Bloatware
+
+Disables Amazon Music, Photos, Freevee, News, Luna, Silk Browser, Live TV, Shopping, Game Hub,
+Ambient Experience, tutorials, and pre-installed regional apps:
+
+```bash
+# Core Amazon media, shopping, news & gaming apps
 adb shell pm disable-user --user 0 com.amazon.imdb.tv.android.app
 adb shell pm disable-user --user 0 com.amazon.bueller.music
 adb shell pm disable-user --user 0 com.amazon.bueller.photos
 adb shell pm disable-user --user 0 com.amazon.ags.app
 adb shell pm disable-user --user 0 com.amazon.amazonshop
 adb shell pm disable-user --user 0 com.amazon.hedwig
+adb shell pm disable-user --user 0 com.amazon.luna
+adb shell pm disable-user --user 0 com.amazon.gamehub
+adb shell pm disable-user --user 0 com.amazon.minitv.android.app
+adb shell pm disable-user --user 0 com.amazon.shoptv.client
+adb shell pm disable-user --user 0 com.amazon.shoptv.firetv.client
 
-# Disable telemetry & ad services
-adb shell pm disable-user --user 0 com.amazon.device.metrics
-adb shell pm disable-user --user 0 com.amazon.advertisingidsettings
+# Silk Browser, Live TV, Ambient Experience, Smart Home & tutorials
+adb shell pm disable-user --user 0 com.amazon.cloud9
+adb shell pm disable-user --user 0 com.amazon.tv.livetv
+adb shell pm disable-user --user 0 com.amazon.smarthomemapviewapp
+adb shell pm disable-user --user 0 com.amazon.spotify.mediabrowserservice
+adb shell pm disable-user --user 0 com.amazon.sneakpeek
+adb shell pm disable-user --user 0 com.amazon.tv.ftvambient
+adb shell pm disable-user --user 0 com.amazon.tmm.tutorial
+adb shell pm disable-user --user 0 com.amazon.storm.lightning.tutorial
+adb shell pm disable-user --user 0 com.amazon.tv.releasenotes
+
+# Optional: Pre-installed ARD Mediathek (skip this line if you use ARD Mediathek)
+adb shell pm disable-user --user 0 de.swr.ard.avp.mobile.android.amazon
 ```
 
-!!! info "Missing Packages"
-If any command prints `Unknown package`, that app simply isn't installed on your specific Fire TV model—you can safely ignore it and move on.
+### 7. Trim App Caches
 
-!!! warning "Protected System Packages"
-Newer Fire TV hardware and Fire OS builds lock down certain core Amazon services (including the stock launcher) at the system level. 
+Reclaims up to 1 GB of cached app data across the device to free up storage:
 
-If a command returns a `SecurityException` or refuses to disable a protected package, that's expected on unrooted devices.
+```bash
+adb shell pm trim-caches 1G
+```
 
-You can safely skip those—Glass Dock's Accessibility Service handles overriding the Home button without needing to disable the stock launcher.
+!!! info "Missing Packages: If any command prints `Unknown package`, that app simply isn't installed on your specific Fire TV model—you can safely ignore it and move on."
+
+!!! warning "Protected System Packages: Newer Fire TV hardware and Fire OS builds lock down certain core Amazon services (including the stock launcher and OTA updater) at the system level."
+
+If a command returns a `SecurityException` or refuses to disable a protected package, that's expected on unrooted devices. You can safely skip those — Glass Dock's Accessibility Service handles overriding the Home button without needing to disable the stock launcher.
 
 ---
 
