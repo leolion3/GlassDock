@@ -1,5 +1,7 @@
-site_name: Glass Dock
-site_description: A clean, debloated, modern custom launcher for Fire TV Stick.
+site_name: GlassDock
+site_url: https://glassdock.dev/
+site_author: Leonard Haddad
+site_description: A lightweight, ad-free, dark-glass custom TV launcher for Fire TV Stick, Android TV, and Google TV.
 repo_url: https://github.com/leolion3/GlassDock
 repo_name: GlassDock
 copyright: 'Built by <a href="https://leonardhaddad.com" target="_blank" rel="noopener">Leonard Haddad</a> — <a href="https://leonardhaddad.com" target="_blank" rel="noopener">More Projects</a>'
