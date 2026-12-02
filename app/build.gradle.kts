@@ -49,7 +49,11 @@ val resolvedKeystoreFile = keystoreFilePath?.let { path ->
     listOf(file(path), rootProject.file(path)).firstOrNull { it.exists() }
 }
 
-if (keystoreFilePath != null) {
+val isReleaseTaskRequested = gradle.startParameter.taskNames.any {
+    it.contains("release", ignoreCase = true)
+}
+
+if (keystoreFilePath != null && isReleaseTaskRequested) {
     require(resolvedKeystoreFile != null) {
         "KEYSTORE_FILE '$keystoreFilePath' was set, but the file does not exist."
     }

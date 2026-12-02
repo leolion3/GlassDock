@@ -42,6 +42,11 @@ jobs:
           echo "VERSION_NAME=${VERSION}" >> "$GITHUB_ENV"
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
 
+      - name: Run unit tests
+        run: |
+          chmod +x gradlew
+          ./gradlew testDebugUnitTest
+
       - name: Decode release keystore
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
@@ -55,11 +60,6 @@ jobs:
           else
             echo "::warning::KEYSTORE_BASE64 not configured; building with ephemeral debug signing for non-release verification."
           fi
-
-      - name: Run unit tests
-        run: |
-          chmod +x gradlew
-          ./gradlew testDebugUnitTest
 
       - name: Build Release APK
         env:
