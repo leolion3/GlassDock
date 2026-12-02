@@ -4,24 +4,45 @@ import android.app.Activity
 import android.graphics.Color
 import android.graphics.Typeface
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.text.TextUtils
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.GridLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import android.text.TextUtils
-import android.view.KeyEvent
 import android.widget.Toast
+import java.util.concurrent.Executors
 
 class AllAppsActivity : Activity() {
 
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val catalogExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "glassdock-allapps").apply { isDaemon = true }
+    }
+
+    private lateinit var contentContainer: LinearLayout
     private var extendedVisible = false
+    private var renderedSignature: List<String> = emptyList()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(buildRoot())
+        loadAppsAsync()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        loadAppsAsync()
+    }
+
+    override fun onDestroy() {
+        catalogExecutor.shutdownNow()
+        super.onDestroy()
     }
 
     private fun buildRoot(): ScrollView = ScrollView(this).apply {
@@ -39,33 +60,67 @@ class AllAppsActivity : Activity() {
 
         container.addView(buildHeader())
 
-        val excluded = AppCatalog.coreLibraryApps.flatMap { it.packages }.toSet() + packageName
-        val (promotedExtras, otherApps) = AppCatalog.queryInstalledApps(packageManager, excluded)
-        val primaryApps = AppCatalog.coreLibraryApps + promotedExtras
+        contentContainer = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            clipChildren = false
+            clipToPadding = false
+            addView(buildLoadingLabel())
+        }
+        container.addView(contentContainer)
+        addView(container)
+    }
+
+    private fun buildLoadingLabel(): TextView = TextView(this).apply {
+        text = "Loading installed apps..."
+        textSize = 15f
+        setTextColor(Color.parseColor("#7E8C9E"))
+        setPadding(dp(8), dp(24), 0, 0)
+    }
+
+    private fun loadAppsAsync() {
+        catalogExecutor.execute {
+            val installedCore = AppCatalog.installedCoreApps(packageManager)
+            val excluded = AppCatalog.coreLibraryApps.flatMap { it.packages }.toSet() + packageName
+            val (promotedExtras, otherApps) = AppCatalog.queryInstalledApps(packageManager, excluded)
+            val primaryApps = installedCore + promotedExtras
+            val signature = (primaryApps + otherApps).map(FavoritesStore::keyFor)
+
+            mainHandler.post {
+                if (isFinishing || isDestroyed) return@post
+                if (signature == renderedSignature && renderedSignature.isNotEmpty()) return@post
+                renderedSignature = signature
+                renderApps(primaryApps, otherApps)
+            }
+        }
+    }
+
+    private fun renderApps(primaryApps: List<AppSpec>, otherApps: List<AppSpec>) {
+        contentContainer.removeAllViews()
+
+        val displayPrimary = if (primaryApps.isNotEmpty()) primaryApps else otherApps
+        val displayOthers = if (primaryApps.isNotEmpty()) otherApps else emptyList()
 
         val primaryGrid = createGrid()
-        primaryApps.forEachIndexed { idx, app ->
+        displayPrimary.forEachIndexed { idx, app ->
             val card = buildAppCard(app)
             primaryGrid.addView(card)
             if (idx == 0) card.requestFocus()
         }
-        container.addView(primaryGrid)
+        contentContainer.addView(primaryGrid)
 
-        if (otherApps.isNotEmpty()) {
+        if (displayOthers.isNotEmpty()) {
             val extendedGrid = createGrid().apply {
-                visibility = View.GONE
+                visibility = if (extendedVisible) View.VISIBLE else View.GONE
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
                 ).apply { topMargin = dp(16) }
             }
-            otherApps.forEach { extendedGrid.addView(buildAppCard(it)) }
+            displayOthers.forEach { extendedGrid.addView(buildAppCard(it)) }
 
-            container.addView(buildToggleButton(otherApps.size, extendedGrid))
-            container.addView(extendedGrid)
+            contentContainer.addView(buildToggleButton(displayOthers.size, extendedGrid))
+            contentContainer.addView(extendedGrid)
         }
-
-        addView(container)
     }
 
     private fun buildHeader(): FrameLayout = FrameLayout(this).apply {
@@ -123,7 +178,7 @@ class AllAppsActivity : Activity() {
             layoutParams = LinearLayout.LayoutParams(dp(52), dp(52)).apply { marginEnd = dp(14) }
             background = UiTheme.iconTile(context, app.tileTopHex, app.tileBottomHex, radiusDp = 14)
             clipToOutline = true
-            addView(AppIconView(context, app.id, app.label))
+            addView(AppCatalog.createIconView(context, app, paddingDp = 7))
         }
 
         val textCol = LinearLayout(context).apply {
@@ -211,7 +266,7 @@ class AllAppsActivity : Activity() {
 
     private fun buildToggleButton(count: Int, targetGrid: GridLayout): TextView =
         TextView(this).apply {
-            text = "Show other apps ($count)  ▾"
+            text = if (extendedVisible) "Hide other apps  ▴" else "Show other apps ($count)  ▾"
             ellipsize = TextUtils.TruncateAt.END
             textSize = 14f
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)

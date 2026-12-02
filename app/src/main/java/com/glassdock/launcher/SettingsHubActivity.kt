@@ -1,16 +1,21 @@
 package com.glassdock.launcher
 
 import android.app.Activity
+import android.app.Dialog
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.text.TextUtils
 import android.view.Gravity
+import android.view.View
+import android.view.Window
 import android.widget.FrameLayout
 import android.widget.GridLayout
 import android.widget.LinearLayout
@@ -19,11 +24,13 @@ import android.widget.TextView
 import android.widget.Toast
 
 /**
- * Platform-agnostic TV settings hub supporting Fire OS, Android TV, and Google TV.
+ * Platform-agnostic TV settings hub supporting Fire OS, Android TV, and Google TV,
+ * plus Glass Dock in-app GitHub Releases updater and weather unit preferences.
  */
 class SettingsHubActivity : Activity() {
 
     private data class SettingsItem(
+        val key: String,
         val iconType: String,
         val title: String,
         val subtitle: String,
@@ -38,9 +45,49 @@ class SettingsHubActivity : Activity() {
     private val isFireTv: Boolean by lazy { detectFireTvEnvironment() }
     private val allItems: List<SettingsItem> by lazy { buildSettingsItems() }
 
+    private var updateSubtitleView: TextView? = null
+    private var weatherSubtitleView: TextView? = null
+
+    private var updateDialog: Dialog? = null
+    private var dialogStatusView: TextView? = null
+    private var dialogNotesView: TextView? = null
+    private var dialogProgressTrack: FrameLayout? = null
+    private var dialogProgressFill: View? = null
+    private var dialogPrimaryBtn: TextView? = null
+    private var dialogAutoBtn: TextView? = null
+
+    private val updateListener: (UpdateState) -> Unit = { state ->
+        if (!isFinishing && !isDestroyed) {
+            renderUpdateCardSubtitle(state)
+            renderUpdateDialogState(state)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(buildRoot())
+        if (intent.getBooleanExtra(EXTRA_OPEN_UPDATER, false)) {
+            window.decorView.post {
+                if (!isFinishing && !isDestroyed) openUpdateDialog()
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        UpdateManager.addListener(updateListener)
+        refreshWeatherSubtitle()
+    }
+
+    override fun onPause() {
+        UpdateManager.removeListener(updateListener)
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        updateDialog?.dismiss()
+        updateDialog = null
+        super.onDestroy()
     }
 
     private fun buildRoot(): ScrollView = ScrollView(this).apply {
@@ -82,7 +129,7 @@ class SettingsHubActivity : Activity() {
     }
 
     private fun buildHeaderHint(): TextView = TextView(this).apply {
-        text = "Back to return"
+        text = "v${UpdateManager.currentVersionName(this@SettingsHubActivity)}  ·  Back to return"
         textSize = 13f
         setTextColor(Color.parseColor("#6E7C8E"))
         layoutParams = FrameLayout.LayoutParams(
@@ -100,7 +147,6 @@ class SettingsHubActivity : Activity() {
     }
 
     private fun populateGrid(grid: GridLayout, items: List<SettingsItem>) {
-        // Loop invariant: all items[0..idx-1] are attached to grid and item 0 has focus requested.
         items.forEachIndexed { idx, item ->
             val card = buildSettingsCard(item)
             grid.addView(card)
@@ -135,15 +181,18 @@ class SettingsHubActivity : Activity() {
         orientation = LinearLayout.VERTICAL
         layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         addView(buildLabelText(item.title, 15f, Color.WHITE, Typeface.BOLD, 0))
-        addView(
-            buildLabelText(
-                item.subtitle,
-                12f,
-                Color.parseColor("#7E8C9E"),
-                Typeface.NORMAL,
-                dp(2)
-            )
+        val subtitle = buildLabelText(
+            item.subtitle,
+            12f,
+            Color.parseColor("#7E8C9E"),
+            Typeface.NORMAL,
+            dp(2)
         )
+        when (item.key) {
+            KEY_UPDATE_CARD -> updateSubtitleView = subtitle
+            KEY_WEATHER_CARD -> weatherSubtitleView = subtitle
+        }
+        addView(subtitle)
     }
 
     private fun buildLabelText(
@@ -177,6 +226,305 @@ class SettingsHubActivity : Activity() {
             return
         }
         launchSystemSetting(item)
+    }
+
+    private fun toggleWeatherUnit() {
+        val nextFahrenheit = !WeatherClient.isFahrenheit(this)
+        WeatherClient.setFahrenheit(this, nextFahrenheit)
+        refreshWeatherSubtitle()
+        val label = if (nextFahrenheit) "Fahrenheit (°F)" else "Celsius (°C)"
+        Toast.makeText(this, "Weather units set to $label", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun weatherSubtitleText(): String {
+        val unit = if (WeatherClient.isFahrenheit(this)) "°F (Fahrenheit)" else "°C (Celsius)"
+        val city = WeatherClient.cachedCity(this)
+        return if (city != null) "$city · $unit" else "Auto location · $unit"
+    }
+
+    private fun refreshWeatherSubtitle() {
+        weatherSubtitleView?.text = weatherSubtitleText()
+    }
+
+    private fun renderUpdateCardSubtitle(state: UpdateState) {
+        val view = updateSubtitleView ?: return
+        val current = UpdateManager.currentVersionName(this)
+        view.text = when (state) {
+            is UpdateState.Idle -> "v$current · Check GitHub Releases"
+            is UpdateState.Checking -> "Checking GitHub Releases..."
+            is UpdateState.UpToDate -> "v${state.currentVersion} · Up to date"
+            is UpdateState.Available -> "v${state.release.versionName} available"
+            is UpdateState.Downloading -> "Downloading v${state.release.versionName} (${state.progressPercent}%)"
+            is UpdateState.ReadyToInstall -> "Ready to install v${state.release.versionName}"
+            is UpdateState.Error -> state.message
+        }
+    }
+
+    private fun openUpdateDialog() {
+        updateDialog?.dismiss()
+
+        val dialog = Dialog(this).apply {
+            requestWindowFeature(Window.FEATURE_NO_TITLE)
+            window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        }
+
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(28), dp(24), dp(28), dp(24))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(20).toFloat()
+                setColor(Color.parseColor("#F00C1322"))
+                setStroke(dp(1), Color.parseColor("#33FFFFFF"))
+            }
+            layoutParams = LinearLayout.LayoutParams(dp(500), LinearLayout.LayoutParams.WRAP_CONTENT)
+        }
+
+        card.addView(TextView(this).apply {
+            text = "Glass Dock Updates"
+            textSize = 22f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(Color.WHITE)
+        })
+
+        val statusView = TextView(this).apply {
+            textSize = 14f
+            setTextColor(Color.parseColor("#9FB0C4"))
+            setPadding(0, dp(8), 0, dp(12))
+        }
+        dialogStatusView = statusView
+        card.addView(statusView)
+
+        val progressFill = View(this).apply {
+            background = GradientDrawable().apply {
+                cornerRadius = dp(4).toFloat()
+                setColor(Color.parseColor("#38BDF8"))
+            }
+            layoutParams = FrameLayout.LayoutParams(0, FrameLayout.LayoutParams.MATCH_PARENT)
+        }
+        dialogProgressFill = progressFill
+
+        val progressTrack = FrameLayout(this).apply {
+            visibility = View.GONE
+            background = GradientDrawable().apply {
+                cornerRadius = dp(4).toFloat()
+                setColor(Color.parseColor("#24FFFFFF"))
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(8)
+            ).apply { bottomMargin = dp(12) }
+            addView(progressFill)
+        }
+        dialogProgressTrack = progressTrack
+        card.addView(progressTrack)
+
+        val notesView = TextView(this).apply {
+            textSize = 13f
+            setTextColor(Color.parseColor("#CBD5E1"))
+            setLineSpacing(dp(2).toFloat(), 1f)
+        }
+        dialogNotesView = notesView
+
+        val notesScroller = ScrollView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(130)
+            ).apply { bottomMargin = dp(18) }
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(12).toFloat()
+                setColor(Color.parseColor("#59060B14"))
+                setStroke(dp(1), Color.parseColor("#1AFFFFFF"))
+            }
+            addView(notesView)
+        }
+        card.addView(notesScroller)
+
+        val buttonRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END or Gravity.CENTER_VERTICAL
+        }
+
+        val autoBtn = buildDialogButton(autoDownloadLabel()) {
+            val next = !UpdateManager.isAutoDownloadEnabled(this)
+            UpdateManager.setAutoDownloadEnabled(this, next)
+            dialogAutoBtn?.text = autoDownloadLabel()
+        }.apply {
+            (layoutParams as LinearLayout.LayoutParams).marginEnd = dp(10)
+        }
+        dialogAutoBtn = autoBtn
+
+        val primaryBtn = buildDialogButton("Check Now") {
+            handleUpdatePrimaryAction()
+        }.apply {
+            (layoutParams as LinearLayout.LayoutParams).marginEnd = dp(10)
+        }
+        dialogPrimaryBtn = primaryBtn
+
+        val closeBtn = buildDialogButton("Close") {
+            dialog.dismiss()
+        }
+
+        buttonRow.addView(autoBtn)
+        buttonRow.addView(primaryBtn)
+        buttonRow.addView(closeBtn)
+        card.addView(buttonRow)
+
+        dialog.setContentView(card)
+        dialog.setOnDismissListener {
+            updateDialog = null
+            dialogStatusView = null
+            dialogNotesView = null
+            dialogProgressTrack = null
+            dialogProgressFill = null
+            dialogPrimaryBtn = null
+            dialogAutoBtn = null
+        }
+
+        updateDialog = dialog
+        dialog.show()
+        dialog.window?.setLayout(dp(520), LinearLayout.LayoutParams.WRAP_CONTENT)
+        renderUpdateDialogState(UpdateManager.currentState)
+        primaryBtn.requestFocus()
+
+        if (UpdateManager.currentState is UpdateState.Idle) {
+            UpdateManager.checkForUpdates(this, force = true)
+        }
+    }
+
+    private fun buildDialogButton(label: String, onClick: () -> Unit): TextView =
+        TextView(this).apply {
+            text = label
+            textSize = 13f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(Color.parseColor("#E2E8F0"))
+            gravity = Gravity.CENTER
+            isFocusable = true
+            isFocusableInTouchMode = true
+            setPadding(dp(16), dp(10), dp(16), dp(10))
+            background = UiTheme.pillButton(context, false)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+            setOnFocusChangeListener { v, focused ->
+                v.background = UiTheme.pillButton(context, focused)
+                setTextColor(if (focused) Color.WHITE else Color.parseColor("#CBD5E1"))
+            }
+            setOnClickListener { onClick() }
+        }
+
+    private fun autoDownloadLabel(): String {
+        return if (UpdateManager.isAutoDownloadEnabled(this)) {
+            "Auto-download: ON"
+        } else {
+            "Auto-download: OFF"
+        }
+    }
+
+    private fun handleUpdatePrimaryAction() {
+        when (val state = UpdateManager.currentState) {
+            is UpdateState.ReadyToInstall -> UpdateManager.installUpdate(this, state.apkFile)
+            is UpdateState.Available -> UpdateManager.downloadUpdate(this, state.release)
+            is UpdateState.Error -> {
+                if (state.release != null) {
+                    UpdateManager.downloadUpdate(this, state.release)
+                } else {
+                    UpdateManager.checkForUpdates(this, force = true)
+                }
+            }
+
+            is UpdateState.Idle,
+            is UpdateState.UpToDate -> UpdateManager.checkForUpdates(this, force = true)
+
+            is UpdateState.Checking,
+            is UpdateState.Downloading -> Unit
+        }
+    }
+
+    private fun renderUpdateDialogState(state: UpdateState) {
+        if (updateDialog?.isShowing != true) return
+
+        val installed = UpdateManager.currentVersionName(this)
+        val statusView = dialogStatusView ?: return
+        val notesView = dialogNotesView ?: return
+        val track = dialogProgressTrack ?: return
+        val fill = dialogProgressFill ?: return
+        val primary = dialogPrimaryBtn ?: return
+
+        when (state) {
+            is UpdateState.Idle -> {
+                statusView.text = "Installed: v$installed · Ready to check GitHub Releases."
+                notesView.text = "Updates are fetched directly from github.com/${BuildConfig.GITHUB_REPO}/releases."
+                track.visibility = View.GONE
+                primary.text = "Check Now"
+                primary.isEnabled = true
+            }
+
+            is UpdateState.Checking -> {
+                statusView.text = "Installed: v$installed · Checking for updates..."
+                notesView.text = "Contacting GitHub Releases API..."
+                track.visibility = View.GONE
+                primary.text = "Checking..."
+                primary.isEnabled = false
+            }
+
+            is UpdateState.UpToDate -> {
+                statusView.text = "You're up to date on Glass Dock v${state.currentVersion}."
+                notesView.text = "No newer release was found on GitHub."
+                track.visibility = View.GONE
+                primary.text = "Check Again"
+                primary.isEnabled = true
+            }
+
+            is UpdateState.Available -> {
+                val sizeMb = formatMegabytes(state.release.apkSizeBytes)
+                statusView.text = "Update available: v${state.release.versionName} (installed v$installed · $sizeMb)"
+                notesView.text = state.release.releaseNotes.ifBlank { "New Glass Dock release available." }
+                track.visibility = View.GONE
+                primary.text = "Download v${state.release.versionName}"
+                primary.isEnabled = true
+            }
+
+            is UpdateState.Downloading -> {
+                statusView.text = "Downloading v${state.release.versionName}... ${state.progressPercent}%"
+                notesView.text = state.release.releaseNotes.ifBlank { "Downloading APK from GitHub Releases..." }
+                track.visibility = View.VISIBLE
+                track.post {
+                    val widthPx = (track.width * (state.progressPercent / 100f)).toInt()
+                    fill.layoutParams = FrameLayout.LayoutParams(
+                        widthPx.coerceAtLeast(dp(6)),
+                        FrameLayout.LayoutParams.MATCH_PARENT
+                    )
+                }
+                primary.text = "Downloading ${state.progressPercent}%"
+                primary.isEnabled = false
+            }
+
+            is UpdateState.ReadyToInstall -> {
+                statusView.text = "v${state.release.versionName} is verified and ready to install (installed v$installed)."
+                notesView.text = state.release.releaseNotes.ifBlank { "Press Install to open the system updater." }
+                track.visibility = View.GONE
+                primary.text = "Install v${state.release.versionName}"
+                primary.isEnabled = true
+            }
+
+            is UpdateState.Error -> {
+                statusView.text = "Update error: ${state.message}"
+                notesView.text = state.release?.releaseNotes?.ifBlank { null }
+                    ?: "Check your network connection or try again."
+                track.visibility = View.GONE
+                primary.text = if (state.release != null) "Retry Download" else "Retry Check"
+                primary.isEnabled = true
+            }
+        }
+    }
+
+    private fun formatMegabytes(bytes: Long): String {
+        if (bytes <= 0L) return "APK"
+        val mb = bytes / (1024.0 * 1024.0)
+        return String.format(java.util.Locale.US, "%.1f MB", mb)
     }
 
     private fun launchSystemSetting(item: SettingsItem) {
@@ -228,6 +576,7 @@ class SettingsHubActivity : Activity() {
     private fun buildSettingsItems(): List<SettingsItem> = listOf(
         SettingsItem(
             "wifi",
+            "wifi",
             "Network & Wi-Fi",
             "Wi-Fi, proxy & signal",
             "#38BDF8",
@@ -242,6 +591,7 @@ class SettingsHubActivity : Activity() {
         ),
         SettingsItem(
             "display",
+            "display",
             "Display & Sounds",
             "Resolution, HDR & audio",
             "#A78BFA",
@@ -254,6 +604,7 @@ class SettingsHubActivity : Activity() {
             )
         ),
         SettingsItem(
+            "apps",
             "apps",
             "Applications",
             "Manage apps & permissions",
@@ -269,6 +620,7 @@ class SettingsHubActivity : Activity() {
         ),
         SettingsItem(
             "bluetooth",
+            "bluetooth",
             "Remotes & Bluetooth",
             "Controllers & speakers",
             "#60A5FA",
@@ -281,6 +633,7 @@ class SettingsHubActivity : Activity() {
             )
         ),
         SettingsItem(
+            "device",
             "device",
             if (isFireTv) "My Fire TV" else "Device & System",
             "About, ADB & restart",
@@ -295,6 +648,7 @@ class SettingsHubActivity : Activity() {
             }
         ),
         SettingsItem(
+            "preferences",
             "settings",
             if (isFireTv) "Preferences" else "System Settings",
             "Privacy, language & time",
@@ -305,6 +659,7 @@ class SettingsHubActivity : Activity() {
             if (isFireTv) emptyList() else listOf(Settings.ACTION_SETTINGS)
         ),
         SettingsItem(
+            "accessibility",
             "settings",
             "Accessibility",
             "Services & captions",
@@ -315,6 +670,7 @@ class SettingsHubActivity : Activity() {
             listOf(Settings.ACTION_ACCESSIBILITY_SETTINGS)
         ),
         SettingsItem(
+            "account",
             "device",
             "Account & Profile",
             if (isFireTv) "Amazon account settings" else "Accounts & sign-in",
@@ -328,6 +684,7 @@ class SettingsHubActivity : Activity() {
             )
         ),
         SettingsItem(
+            "screensaver",
             "display",
             "Screensaver",
             "Start ambient clock now",
@@ -335,10 +692,33 @@ class SettingsHubActivity : Activity() {
             "#0F172A",
             "#1E293B",
             onCustomClick = { startActivity(Intent(this, ScreensaverActivity::class.java)) }
+        ),
+        SettingsItem(
+            KEY_WEATHER_CARD,
+            "weather",
+            "Weather Units",
+            weatherSubtitleText(),
+            "#FBBF24",
+            "#B45309",
+            "#78350F",
+            onCustomClick = ::toggleWeatherUnit
+        ),
+        SettingsItem(
+            KEY_UPDATE_CARD,
+            "update",
+            "Glass Dock Updates",
+            "v${UpdateManager.currentVersionName(this)} · Check GitHub Releases",
+            "#34D399",
+            "#047857",
+            "#064E3B",
+            onCustomClick = ::openUpdateDialog
         )
     )
 
     companion object {
+        const val EXTRA_OPEN_UPDATER = "open_updater"
+        private const val KEY_UPDATE_CARD = "glassdock_updates"
+        private const val KEY_WEATHER_CARD = "glassdock_weather"
         private const val FIRE_TV_SETTINGS_PACKAGE = "com.amazon.tv.settings.v2"
         private val BLOCKED_SETTINGS_HOSTS = setOf(
             "com.amazon.tv.launcher",

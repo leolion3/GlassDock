@@ -38,6 +38,11 @@ class HomeRedirectService : AccessibilityService() {
         if (isTemporarilyPaused()) return
 
         val pkg = event?.packageName?.toString() ?: return
+        if (isPackageInstaller(pkg)) {
+            overlayActive.set(true)
+            handler.removeCallbacks(verifyRedirect)
+            return
+        }
         if (!isStockLauncher(pkg)) return
 
         handleStockLauncherEvent(event.className?.toString().orEmpty())
@@ -85,6 +90,10 @@ class HomeRedirectService : AccessibilityService() {
 
     private fun isStockLauncher(pkg: String): Boolean {
         return pkg != packageName && stockLauncherPackages.contains(pkg)
+    }
+
+    private fun isPackageInstaller(pkg: String): Boolean {
+        return pkg.contains("packageinstaller", ignoreCase = true)
     }
 
     private fun isAllowedOverlay(className: String): Boolean {
@@ -135,19 +144,22 @@ class HomeRedirectService : AccessibilityService() {
             "Preferences",
             "Wifi",
             "Bluetooth",
-            "Accessibility"
+            "Accessibility",
+            "Install",
+            "Permission"
         )
 
         private val pausedUntilMs = AtomicLong(0L)
 
         /**
          * Temporarily suspends Home redirection (e.g., when opening a system Settings
-         * screen from SettingsHubActivity).
+         * screen or launching the system APK package installer).
          *
          * @param durationMs Duration in milliseconds to pause redirection.
          */
         fun pauseRedirectTemporarily(durationMs: Long = DEFAULT_PAUSE_MS) {
-            pausedUntilMs.set(SystemClock.elapsedRealtime() + durationMs.coerceAtLeast(0L))
+            val targetUntil = SystemClock.elapsedRealtime() + durationMs.coerceAtLeast(0L)
+            pausedUntilMs.accumulateAndGet(targetUntil, ::maxOf)
         }
     }
 }

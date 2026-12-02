@@ -2,8 +2,17 @@ package com.glassdock.launcher
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.os.Build
 import android.os.Bundle
@@ -20,13 +29,6 @@ import android.widget.TextView
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
 import java.util.concurrent.Executors
-import android.content.Context
-import android.graphics.Canvas
-import android.graphics.LinearGradient
-import android.graphics.Paint
-import android.graphics.PorterDuff
-import android.graphics.PorterDuffXfermode
-import android.graphics.Shader
 
 class HomeActivity : Activity() {
 
@@ -35,39 +37,67 @@ class HomeActivity : Activity() {
     private lateinit var heroSub: TextView
     private lateinit var heroAccentBar: View
     private lateinit var weatherText: TextView
+    private lateinit var updateBadge: TextView
     private lateinit var quickJumpAppsRow: LinearLayout
     private lateinit var dockAppsContainer: LinearLayout
 
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val catalogExecutor = Executors.newSingleThreadExecutor()
+    private val catalogExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "glassdock-home-catalog").apply { isDaemon = true }
+    }
     private var renderedPinnedKeys: List<String> = emptyList()
     private var backInvokedCallback: Any? = null
+    private var packageReceiverRegistered = false
 
     private val startScreensaver = Runnable {
         startActivity(Intent(this, ScreensaverActivity::class.java))
+    }
+
+    private val packageChangeReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            refreshPinnedAppsAsync()
+        }
+    }
+
+    private val updateListener: (UpdateState) -> Unit = { state ->
+        if (!isFinishing && !isDestroyed) {
+            renderUpdateBadge(state)
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(buildRoot())
         registerBackInterceptor()
+        registerPackageChangeReceiver()
         applyPinnedApps(FavoritesStore.resolvePinnedApps(this, AppCatalog.coreLibraryApps))
-        WeatherClient.fetchAsync { weatherText.text = it }
+        WeatherClient.fetchIfStaleAsync(this) { formatted ->
+            if (!isFinishing && !isDestroyed) weatherText.text = formatted
+        }
+        UpdateManager.cleanupObsoleteApks(this)
+        UpdateManager.checkForUpdates(this)
     }
 
     override fun onResume() {
         super.onResume()
         resetIdleTimer()
         refreshPinnedAppsAsync()
+        WeatherClient.fetchIfStaleAsync(this) { formatted ->
+            if (!isFinishing && !isDestroyed) weatherText.text = formatted
+        }
+        UpdateManager.addListener(updateListener)
+        UpdateManager.checkForUpdates(this)
     }
 
     override fun onPause() {
+        UpdateManager.removeListener(updateListener)
         mainHandler.removeCallbacks(startScreensaver)
         super.onPause()
     }
 
     override fun onDestroy() {
         unregisterBackInterceptor()
+        unregisterPackageChangeReceiver()
         mainHandler.removeCallbacks(startScreensaver)
         catalogExecutor.shutdownNow()
         super.onDestroy()
@@ -76,6 +106,28 @@ class HomeActivity : Activity() {
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         resetIdleTimer()
         return super.dispatchKeyEvent(event)
+    }
+
+    private fun registerPackageChangeReceiver() {
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_PACKAGE_ADDED)
+            addAction(Intent.ACTION_PACKAGE_REMOVED)
+            addAction(Intent.ACTION_PACKAGE_REPLACED)
+            addDataScheme("package")
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(packageChangeReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("UnspecifiedRegisterReceiverFlag")
+            registerReceiver(packageChangeReceiver, filter)
+        }
+        packageReceiverRegistered = true
+    }
+
+    private fun unregisterPackageChangeReceiver() {
+        if (!packageReceiverRegistered) return
+        runCatching { unregisterReceiver(packageChangeReceiver) }
+        packageReceiverRegistered = false
     }
 
     private fun registerBackInterceptor() {
@@ -138,9 +190,11 @@ class HomeActivity : Activity() {
     }
 
     private fun loadAllAvailableApps(): List<AppSpec> {
+        val installedCore = AppCatalog.installedCoreApps(packageManager)
         val excluded = AppCatalog.coreLibraryApps.flatMap { it.packages }.toSet() + packageName
         val (promotedExtras, otherApps) = AppCatalog.queryInstalledApps(packageManager, excluded)
-        return AppCatalog.coreLibraryApps + promotedExtras + otherApps
+        val available = installedCore + promotedExtras + otherApps
+        return if (available.isNotEmpty()) available else AppCatalog.coreLibraryApps
     }
 
     private fun applyPinnedApps(pinnedApps: List<AppSpec>) {
@@ -181,7 +235,7 @@ class HomeActivity : Activity() {
             isFocusableInTouchMode = true
             background = UiTheme.iconTile(context, app.tileTopHex, app.tileBottomHex)
             clipToOutline = true
-            addView(AppIconView(context, app.id, app.label))
+            addView(AppCatalog.createIconView(context, app, paddingDp = if (compact) 6 else 8))
 
             setOnFocusChangeListener { v, focused ->
                 v.animateFocus(focused, 1.15f)
@@ -203,12 +257,90 @@ class HomeActivity : Activity() {
         clipChildren = false
         clipToPadding = false
 
-        addView(GeminiLogoView(context).apply {
-            layoutParams = FrameLayout.LayoutParams(dp(30), dp(30), Gravity.TOP or Gravity.START)
-        })
+        addView(buildTopLeftBar())
         addView(buildTopRightStatus())
         addView(buildCenterShelf())
         addView(buildGlassDock())
+    }
+
+    private fun buildTopLeftBar(): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        layoutParams = FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.WRAP_CONTENT,
+            FrameLayout.LayoutParams.WRAP_CONTENT,
+            Gravity.TOP or Gravity.START
+        )
+
+        addView(GeminiLogoView(context).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(30), dp(30))
+        })
+
+        updateBadge = TextView(context).apply {
+            visibility = View.GONE
+            textSize = 12f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(Color.parseColor("#34D399"))
+            isFocusable = true
+            isFocusableInTouchMode = true
+            setPadding(dp(12), dp(6), dp(12), dp(6))
+            background = UiTheme.pillButton(context, false)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginStart = dp(14) }
+
+            setOnFocusChangeListener { v, focused ->
+                v.animateFocus(focused, 1.06f)
+                v.background = UiTheme.pillButton(context, focused)
+                setTextColor(if (focused) Color.WHITE else Color.parseColor("#34D399"))
+                if (focused) {
+                    updateHero(
+                        "UPDATE",
+                        "Glass Dock",
+                        "Install the latest GitHub release",
+                        "#34D399"
+                    )
+                }
+            }
+            setOnClickListener { handleUpdateBadgeClick() }
+        }
+        addView(updateBadge)
+    }
+
+    private fun renderUpdateBadge(state: UpdateState) {
+        when (state) {
+            is UpdateState.ReadyToInstall -> {
+                updateBadge.text = "● Install v${state.release.versionName}"
+                updateBadge.visibility = View.VISIBLE
+            }
+
+            is UpdateState.Available -> {
+                updateBadge.text = "● Update v${state.release.versionName}"
+                updateBadge.visibility = View.VISIBLE
+            }
+
+            is UpdateState.Downloading -> {
+                updateBadge.text = "● Updating ${state.progressPercent}%"
+                updateBadge.visibility = View.VISIBLE
+            }
+
+            else -> {
+                updateBadge.visibility = View.GONE
+            }
+        }
+    }
+
+    private fun handleUpdateBadgeClick() {
+        val state = UpdateManager.currentState
+        if (state is UpdateState.ReadyToInstall) {
+            UpdateManager.installUpdate(this, state.apkFile)
+            return
+        }
+        startActivity(
+            Intent(this, SettingsHubActivity::class.java)
+                .putExtra(SettingsHubActivity.EXTRA_OPEN_UPDATER, true)
+        )
     }
 
     private fun buildTopRightStatus(): LinearLayout = LinearLayout(this).apply {
@@ -348,7 +480,7 @@ class HomeActivity : Activity() {
             UiTheme.gradientCard(context, app.cardTopHex, app.cardBottomHex, app.accentHex, false)
         clipToOutline = true
 
-        addView(AppIconView(context, app.id, app.label).apply {
+        addView(AppCatalog.createIconView(context, app, paddingDp = 4).apply {
             layoutParams = FrameLayout.LayoutParams(dp(56), dp(56), Gravity.CENTER)
                 .apply { bottomMargin = dp(12) }
         })
@@ -419,7 +551,7 @@ class HomeActivity : Activity() {
                 "settings",
                 "Settings",
                 "SYSTEM",
-                "Wi-Fi, Display, Apps & TV settings"
+                "Wi-Fi, Display, Updates & TV settings"
             ) {
                 startActivity(Intent(context, SettingsHubActivity::class.java))
             })

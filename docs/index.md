@@ -290,17 +290,25 @@ If a command returns a `SecurityException` or refuses to disable a protected pac
    ```bash
    adb install -r app-release.apk
    ```
-3. Grant Glass Dock permission to stay awake, draw over other apps, and intercept the **Home**
+3. Grant Glass Dock permission to stay awake, draw over other apps, install in-app updates, and intercept the **Home**
    button:
    ```bash
    adb shell cmd package set-home-activity com.glassdock.launcher/.HomeActivity
    adb shell appops set com.glassdock.launcher SYSTEM_ALERT_WINDOW allow
+   adb shell appops set com.glassdock.launcher REQUEST_INSTALL_PACKAGES allow
    adb shell dumpsys deviceidle whitelist +com.glassdock.launcher
    adb shell am set-standby-bucket com.glassdock.launcher active
    adb shell settings put secure accessibility_enabled 1
    adb shell settings put secure enabled_accessibility_services com.glassdock.launcher/com.glassdock.launcher.HomeRedirectService
    ```
 4. Press the **Home** button on your Fire TV remote—Glass Dock will now take over.
+
+### In-App Auto-Updates
+
+Glass Dock automatically checks GitHub Releases every 12 hours (using ETag caching), downloads and verifies the latest APK's SHA-256 checksum in the background, and displays a subtle **Install** badge on the Home screen and inside **Settings Hub → Glass Dock Updates**.
+
+* If you ran the automated install script (or granted `REQUEST_INSTALL_PACKAGES` above), pressing **Install** opens the 1-click system update prompt immediately—no PC or ADB required.
+* Upgrading from `v1.0.0` or `v1.1.0`? Those early builds used ephemeral debug signing keys, so run the install script one final time (it will automatically perform a clean reinstall onto the persistent release signature). Every release afterward updates seamlessly in-place.
 
 !!! tip "Remote Shortcuts"
 

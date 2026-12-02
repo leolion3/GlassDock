@@ -13,6 +13,7 @@ import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
+import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -70,15 +71,21 @@ class ScreensaverActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         createdAtMs = System.currentTimeMillis()
         setContentView(buildRoot())
         updateClockAndDate()
 
-        WeatherClient.fetchAsync { weatherView.text = it.trim().removePrefix("·").trim() }
-        LandscapeClient.fetchPlaylistAsync { photos ->
+        WeatherClient.fetchIfStaleAsync(this) { formatted ->
+            if (!isFinishing && !isDestroyed) {
+                weatherView.text = formatted.trim().removePrefix("·").trim()
+            }
+        }
+        LandscapeClient.fetchPlaylistAsync(this) { photos ->
             if (isFinishing || isDestroyed || photos.isEmpty()) return@fetchPlaylistAsync
             playlist = photos.shuffled()
             loadNextLandscape()
+            handler.removeCallbacks(rotatePhotoTask)
             handler.postDelayed(rotatePhotoTask, PHOTO_ROTATE_MS)
         }
     }
@@ -86,8 +93,14 @@ class ScreensaverActivity : Activity() {
     override fun onResume() {
         super.onResume()
         updateClockAndDate()
+        handler.removeCallbacks(clockTickTask)
+        handler.removeCallbacks(driftTask)
         handler.postDelayed(clockTickTask, CLOCK_TICK_MS)
         root.post { handler.postDelayed(driftTask, DRIFT_INTERVAL_MS) }
+        if (playlist.isNotEmpty()) {
+            handler.removeCallbacks(rotatePhotoTask)
+            handler.postDelayed(rotatePhotoTask, PHOTO_ROTATE_MS)
+        }
     }
 
     override fun onPause() {
@@ -247,7 +260,7 @@ class ScreensaverActivity : Activity() {
         val photo = playlist[photoIndex % playlist.size]
         photoIndex++
 
-        LandscapeClient.loadBitmapAsync(photo) { bitmap ->
+        LandscapeClient.loadBitmapAsync(this, photo) { bitmap ->
             if (isFinishing || isDestroyed || bitmap == null) return@loadBitmapAsync
             crossfadeBackground(bitmap, photo.title)
         }

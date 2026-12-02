@@ -85,6 +85,9 @@ object FavoritesStore {
         if (resolved.isNotEmpty()) {
             return resolved.take(MAX_FAVORITES)
         }
+        if (availableApps.isNotEmpty()) {
+            return availableApps.take(4.coerceAtMost(MAX_FAVORITES))
+        }
         return AppCatalog.dockApps.take(MAX_FAVORITES)
     }
 

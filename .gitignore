@@ -16,3 +16,6 @@
 .externalNativeBuild
 .cxx
 local.properties
+glassdock-release.jks
+*.jks
+*.keystore
