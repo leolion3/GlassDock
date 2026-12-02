@@ -49,6 +49,15 @@ val resolvedKeystoreFile = keystoreFilePath?.let { path ->
     listOf(file(path), rootProject.file(path)).firstOrNull { it.exists() }
 }
 
+if (keystoreFilePath != null) {
+    require(resolvedKeystoreFile != null) {
+        "KEYSTORE_FILE '$keystoreFilePath' was set, but the file does not exist."
+    }
+    require(!keystorePasswordValue.isNullOrBlank() && !keyAliasValue.isNullOrBlank() && !keyPasswordValue.isNullOrBlank()) {
+        "KEYSTORE_FILE was set, but KEYSTORE_PASSWORD, KEY_ALIAS, or KEY_PASSWORD is missing. Refusing to fall back to debug signing."
+    }
+}
+
 val hasReleaseSigning = resolvedKeystoreFile != null &&
     keystorePasswordValue != null &&
     keyAliasValue != null &&
