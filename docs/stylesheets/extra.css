@@ -123,3 +123,133 @@
   border: 1px solid rgba(255, 255, 255, 0.16);
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.7);
 }
+
+/* Custom glass footer */
+.md-footer {
+  background: transparent;
+}
+
+.u-footer {
+  margin-top: 3rem;
+  background: rgba(7, 14, 26, 0.85);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  color: #9fb0c4;
+  font-size: 0.78rem;
+}
+
+.u-footer-grid {
+  display: grid;
+  grid-template-columns: 1.6fr 1fr 1fr 1fr;
+  gap: 2rem;
+  padding: 2.5rem 1.2rem 2rem;
+}
+
+.u-footer-logo {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  font-size: 0.95rem;
+  color: #eef2f6;
+  margin-bottom: 0.65rem;
+}
+
+.u-footer-mark {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #38bdf8;
+  box-shadow: 0 0 12px rgba(56, 189, 248, 0.75);
+}
+
+.u-footer-brand p {
+  margin: 0 0 1.1rem;
+  line-height: 1.6;
+  max-width: 34ch;
+  color: #9fb0c4;
+}
+
+.u-footer-socials {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.u-footer-socials a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.1rem;
+  height: 2.1rem;
+  border-radius: 10px;
+  background: rgba(13, 18, 29, 0.75);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: #9fb0c4;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease, transform 0.2s ease;
+}
+
+.u-footer-socials a:hover {
+  background: rgba(56, 189, 248, 0.12);
+  border-color: rgba(56, 189, 248, 0.45);
+  color: #38bdf8;
+  transform: translateY(-2px);
+}
+
+.u-footer-socials svg {
+  width: 1rem;
+  height: 1rem;
+}
+
+.u-footer-col h4 {
+  margin: 0 0 0.8rem;
+  font-size: 0.72rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: #6e7c8e;
+}
+
+.u-footer-col ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.u-footer-col a,
+.u-footer-bottom a {
+  color: #9fb0c4;
+  text-decoration: none;
+  transition: color 0.15s ease;
+}
+
+.u-footer-col a:hover,
+.u-footer-bottom a:hover {
+  color: #38bdf8;
+}
+
+.u-footer-bottom {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.5rem 1.5rem;
+  padding: 1.1rem 1.2rem 1.5rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 0.72rem;
+  color: #6e7c8e;
+}
+
+@media (max-width: 960px) {
+  .u-footer-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+@media (max-width: 768px) {
+  .u-footer-grid {
+    grid-template-columns: 1fr;
+    gap: 1.5rem;
+  }
+}
