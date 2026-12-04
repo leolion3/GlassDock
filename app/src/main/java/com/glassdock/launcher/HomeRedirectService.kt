@@ -81,7 +81,7 @@ class HomeRedirectService : AccessibilityService() {
                 )
             }
 
-            if (event.keyCode == KeyEvent.KEYCODE_SETTINGS) {
+            if (isGlobalSettingsShortcutKey(event.keyCode)) {
                 return@runCatching handleGlobalSettingsKey(event)
             }
 
@@ -307,6 +307,10 @@ class HomeRedirectService : AccessibilityService() {
                 className.endsWith(marker, ignoreCase = true) ||
                     className.contains(marker, ignoreCase = true)
             }
+        }
+
+        internal fun isGlobalSettingsShortcutKey(keyCode: Int): Boolean {
+            return keyCode == KeyEvent.KEYCODE_MENU || keyCode == KeyEvent.KEYCODE_SETTINGS
         }
 
         /**

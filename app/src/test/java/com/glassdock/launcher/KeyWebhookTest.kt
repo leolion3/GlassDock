@@ -194,6 +194,10 @@ class KeyWebhookTest {
         assertTrue(HomeRedirectService.isStockLauncherSettings("com.amazon.tv.launcher.ui.MainSettingsActivity"))
         assertTrue(HomeRedirectService.isStockLauncherSettings("com.amazon.tv.launcher.ui.SettingsActivity"))
         assertFalse(HomeRedirectService.isStockLauncherSettings("com.amazon.tv.launcher.ui.HomeActivity_vNext"))
+        assertTrue(HomeRedirectService.isGlobalSettingsShortcutKey(KeyEvent.KEYCODE_MENU))
+        assertTrue(HomeRedirectService.isGlobalSettingsShortcutKey(KeyEvent.KEYCODE_SETTINGS))
+        assertFalse(HomeRedirectService.isGlobalSettingsShortcutKey(KeyEvent.KEYCODE_HOME))
+        assertFalse(HomeRedirectService.isGlobalSettingsShortcutKey(KeyEvent.KEYCODE_DPAD_CENTER))
     }
 
     @Test

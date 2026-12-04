@@ -677,7 +677,7 @@ class SettingsHubActivity : Activity() {
         })
 
         card.addView(TextView(this).apply {
-            text = "Press any button on your remote now to bind it to ${slot.title}.\n\nSupports Volume +/-, Mute (non-IR), Channel +/-, Rewind/FF, or D-pad keys with Long Press."
+            text = "Press any button on your remote now to bind it to ${slot.title}.\n\nNote: On Fire OS over HDMI, Volume +/- and Mute are intercepted by Fire OS before Accessibility — use Rewind/FF, Channel +/-, or D-pad keys with Long Press instead."
             textSize = 13.5f
             setTextColor(Color.parseColor("#CBD5E1"))
             setLineSpacing(dp(3).toFloat(), 1f)

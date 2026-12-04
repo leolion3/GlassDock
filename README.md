@@ -1,6 +1,6 @@
 # Glass Dock
 
-A lightweight, ad-free, dark-glass custom launcher for Amazon Fire TV and Android TV—built with a direct TV Settings Hub, automatic app categorization, local IP-detected weather, a cached 1080p landscape screensaver, and built-in GitHub Releases auto-updates.
+A lightweight, ad-free, dark-glass custom launcher for Amazon Fire TV and Android TV—built with a direct TV Settings Hub, automatic app categorization, local IP-detected weather, a cached 1080p landscape screensaver, Home Assistant remote webhook interception, and built-in GitHub Releases auto-updates.
 
 ![Glass Dock Home Screen](docs/static/img/launcher.png)
 
@@ -16,11 +16,32 @@ Full screenshots, DNS blocklists, bloatware cleanup, and step-by-step ADB instal
 - **Install Guide:** [glassdock.dev](https://glassdock.dev)
 - **More Projects:** [leonardhaddad.com](https://leonardhaddad.com)
 
-## Build Locally
+## Build & Install Locally
+
+**macOS / Linux (Bash / Zsh):**
 
 ```bash
 ./gradlew testDebugUnitTest assembleRelease
-adb install -r app/build/outputs/apk/release/app-release.apk
+./install.sh --update --apk app/build/outputs/apk/release/app-release.apk
+```
+
+To build a release-signed APK that upgrades an existing release install in-place without losing settings:
+
+```bash
+KEYSTORE_FILE=glassdock-release.jks \
+KEY_ALIAS="glassdock" \
+KEYSTORE_PASSWORD="<store-password>" \
+KEY_PASSWORD="<key-password>" \
+./gradlew assembleRelease -PversionName=1.2.5
+
+./install.sh --update --apk app/build/outputs/apk/release/app-release.apk
+```
+
+**Windows (PowerShell):**
+
+```powershell
+.\gradlew.bat testDebugUnitTest assembleRelease
+.\install.ps1 -Update -ApkPath app\build\outputs\apk\release\app-release.apk
 ```
 
 ## Release Signing (Required for In-App Auto-Updates)

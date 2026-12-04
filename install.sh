@@ -8,7 +8,7 @@ LOCAL_APK=""
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --update-only)
+    --update|--update-only)
       UPDATE_ONLY=true
       shift
       ;;
@@ -21,7 +21,7 @@ while [[ $# -gt 0 ]]; do
       shift 2
       ;;
     -h|--help)
-      echo "Usage: $0 [--update-only] [--apk /path/to/app-release.apk]"
+      echo "Usage: $0 [--update|--update-only] [--apk /path/to/app-release.apk]"
       exit 0
       ;;
     *)
@@ -31,7 +31,8 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/glassdock.XXXXXX")"
+BASE_TMP="${TMPDIR:-/tmp}"
+TMP_DIR="$(mktemp -d "${BASE_TMP%/}/glassdock.XXXXXX")"
 TMP_APK="${TMP_DIR}/glassdock.apk"
 trap 'rm -rf "$TMP_DIR"' EXIT
 
@@ -41,11 +42,13 @@ if ! command -v adb >/dev/null 2>&1; then
   exit 1
 fi
 
-if ! adb get-state >/dev/null 2>&1; then
+ADB_STATE="$(adb get-state 2>/dev/null | tr -d '\r\n' || true)"
+if [[ "$ADB_STATE" != "device" ]]; then
   echo "Error: No active ADB device found. Run 'adb connect <TV_IP>:5555' first." >&2
   exit 1
 fi
 
+SERIAL="$(adb get-serialno 2>/dev/null | tr -d '\r\n' || true)"
 MANUFACTURER="$(adb shell getprop ro.product.manufacturer 2>/dev/null | tr -d '\r\n' || true)"
 MANUFACTURER_LOWER="$(printf '%s' "$MANUFACTURER" | tr '[:upper:]' '[:lower:]')"
 IS_FIRE_TV=false
@@ -53,7 +56,7 @@ if [[ "$MANUFACTURER_LOWER" == "amazon" ]] || adb shell pm path com.amazon.tv.se
   IS_FIRE_TV=true
 fi
 
-echo "==> Connected to $(adb get-serialno) (Fire TV: $IS_FIRE_TV)"
+echo "==> Connected to ${SERIAL} (Fire TV: ${IS_FIRE_TV})"
 
 # 2. Obtain Glass Dock APK (local path or latest GitHub release)
 if [[ -n "$LOCAL_APK" ]]; then
@@ -192,7 +195,7 @@ adb shell settings put secure accessibility_enabled 1
 adb shell settings put secure enabled_accessibility_services "$NEW_SERVICES"
 
 if [[ "$UPDATE_ONLY" == true ]]; then
-  echo "==> Done! Glass Dock has been updated."
+  echo "==> Done! Glass Dock has been updated (HomeRedirectService enabled)."
   exit 0
 fi
 

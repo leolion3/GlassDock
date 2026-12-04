@@ -1,5 +1,7 @@
 param(
+    [Alias("Update")]
     [switch]$UpdateOnly,
+    [Alias("Apk")]
     [string]$ApkPath = ""
 )
 
@@ -15,13 +17,16 @@ try {
         Write-Error "adb is not installed or not in PATH."
     }
 
-    $state = & adb get-state 2>$null
+    $state = (& adb get-state 2>$null)
+    if ($null -ne $state) { $state = $state.Trim() }
     if ($LASTEXITCODE -ne 0 -or $state -ne "device") {
         Write-Error "No active ADB device found. Run 'adb connect <TV_IP>:5555' first."
     }
 
-    $serial = & adb get-serialno
-    $manufacturer = (& adb shell getprop ro.product.manufacturer 2>$null).Trim()
+    $serial = (& adb get-serialno 2>$null)
+    if ($null -ne $serial) { $serial = $serial.Trim() }
+    $manufacturer = (& adb shell getprop ro.product.manufacturer 2>$null)
+    if ($null -ne $manufacturer) { $manufacturer = $manufacturer.Trim() }
     $fireSettingsPath = & adb shell pm path com.amazon.tv.settings.v2 2>$null
     $isFireTv = ($manufacturer -ieq "Amazon") -or ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace($fireSettingsPath))
     Write-Host "==> Connected to $serial (Fire TV: $isFireTv)"
@@ -163,7 +168,7 @@ try {
     & adb shell settings put secure enabled_accessibility_services $newServices
 
     if ($UpdateOnly) {
-        Write-Host "==> Done! Glass Dock has been updated."
+        Write-Host "==> Done! Glass Dock has been updated (HomeRedirectService enabled)."
         return
     }
 

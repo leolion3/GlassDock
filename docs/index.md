@@ -39,7 +39,7 @@ Rotating 1080p Landscape Screensaver
 
 Already enabled **ADB Debugging** (Step 1) and connected via `adb connect <FIRE_TV_IP>:5555` (Step 2)? Run the one-line installer below to automatically debloat, download and install the latest Glass Dock release, configure the Home button redirect, disable ADB debugging, and reboot your Fire TV:
 
-=== "macOS / Linux (Bash)"
+=== "macOS / Linux (Bash / Zsh)"
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/leolion3/GlassDock/main/install.sh | bash
@@ -49,6 +49,20 @@ curl -fsSL https://raw.githubusercontent.com/leolion3/GlassDock/main/install.sh 
 
 ```powershell
 irm "https://raw.githubusercontent.com/leolion3/GlassDock/main/install.ps1" | iex
+```
+
+**Already installed and only want to update Glass Dock (without re-running debloat or rebooting)?**
+
+=== "macOS / Linux (Bash / Zsh)"
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/leolion3/GlassDock/main/install.sh | bash -s -- --update
+```
+
+=== "Windows (PowerShell)"
+
+```powershell
+& ([scriptblock]::Create((irm "https://raw.githubusercontent.com/leolion3/GlassDock/main/install.ps1"))) -Update
 ```
 
 !!! info "Prefer to do it manually? Skip the script and follow Steps 1–6 below to review and run every command yourself."
@@ -312,9 +326,23 @@ Glass Dock automatically checks GitHub Releases every 12 hours (using ETag cachi
 * If you ran the automated install script (or granted `REQUEST_INSTALL_PACKAGES` above), pressing **Install** opens the 1-click system update prompt immediately—no PC or ADB required.
 * Upgrading from `v1.0.0` or `v1.1.0`? Those early builds used ephemeral debug signing keys, so run the install script one final time (it will automatically perform a clean reinstall onto the persistent release signature). Every release afterward updates seamlessly in-place.
 
+### Home Assistant Remote Webhooks
+
+Glass Dock's Accessibility Service can also intercept remote buttons and send non-blocking local HTTP `POST` webhooks to Home Assistant (e.g. to control an AV receiver or speaker volume):
+
+1. Open **Settings Hub** (press the **Menu `☰`** button on your remote from anywhere) and select **Remote Webhooks**.
+2. For each slot (**Volume Up**, **Volume Down**, **Mute**):
+   * Click **Bind Key** and press the remote button you want to remap (press **Back** to cancel).
+   * Toggle between **Single Press** and **Long Press** (~450 ms hold, which preserves normal single-press navigation).
+   * Enter your Home Assistant webhook URL (e.g. `http://YOUR_HOMEASSISTANT_IP/api/webhook/firetv_vol_up`) and press **Done / Next**.
+   * Click **Test** to send an immediate test `POST` request.
+
+!!! note "Fire OS Volume Keys over HDMI"
+    On Fire OS 8 with HDMI fixed-volume audio, Amazon's `FireTVKeyPolicyManager` intercepts the physical **Volume +/-** and **Mute** keys at the OS level before Android's Accessibility Service receives them. Bind **Rewind / Fast-Forward**, **Channel +/-**, or **D-pad Up / Down (Long Press)** instead.
+
 !!! tip "Remote Shortcuts"
 
-* **Menu button** (three lines): Opens the Glass Dock **Settings Hub**.
+* **Menu button** (three lines `☰`): Opens the Glass Dock **Settings Hub** from anywhere (both on Home and inside other apps).
 * **Play/Pause button** (on Home screen): Launches the **Ambient Landscape Screensaver** immediately
   (it also starts automatically after 3 minutes of inactivity).
 
