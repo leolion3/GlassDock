@@ -1,6 +1,6 @@
 # Glass Dock for Fire TV
 
-!!! info "Version 1.2 adds auto-update to keep your GlassDock up to date. Since previous versions didn't support this, reinstall the app using the installation script as explained below."
+!!! info "Version 1.3 adds mapping Fire TV buttons to webhooks (for Home Assistant, for instance) and fixes settings navigation and screensaver bugs. Please either continue using version v1.1 if limited on system resources, or upgrade to the more feature-rich v1.3. Auto-updates are enabled since v1.2"
 
 A lightweight, ad-free, dark-glass custom launcher for Amazon Fire TV Sticks—complete with a
 built-in Settings Hub, automatic app categorization, and a rotating 1080p landscape screensaver powered by Bing.
