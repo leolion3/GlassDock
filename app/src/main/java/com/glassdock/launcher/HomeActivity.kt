@@ -155,7 +155,8 @@ class HomeActivity : Activity() {
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean = when (keyCode) {
-        KeyEvent.KEYCODE_MENU -> {
+        KeyEvent.KEYCODE_MENU,
+        KeyEvent.KEYCODE_SETTINGS -> {
             startActivity(Intent(this, SettingsHubActivity::class.java))
             true
         }

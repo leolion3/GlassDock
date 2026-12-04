@@ -11,17 +11,27 @@ import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.provider.Settings
+import android.text.Editable
+import android.text.InputType
 import android.text.TextUtils
+import android.text.TextWatcher
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.View
 import android.view.Window
+import android.view.WindowManager
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.GridLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Platform-agnostic TV settings hub supporting Fire OS, Android TV, and Google TV,
@@ -42,13 +52,26 @@ class SettingsHubActivity : Activity() {
         val onCustomClick: (() -> Unit)? = null
     )
 
+    private data class WebhookSlotViews(
+        val keyLabelView: TextView,
+        val enabledBtn: TextView,
+        val triggerBtn: TextView,
+        val urlInput: EditText
+    )
+
     private val isFireTv: Boolean by lazy { detectFireTvEnvironment() }
     private val allItems: List<SettingsItem> by lazy { buildSettingsItems() }
 
+    private var rootScrollView: ScrollView? = null
+    private var webhooksSectionView: LinearLayout? = null
+    private var firstWebhookFocusView: View? = null
     private var updateSubtitleView: TextView? = null
     private var weatherSubtitleView: TextView? = null
+    private var webhooksSubtitleView: TextView? = null
+    private val webhookSlotViews = mutableMapOf<WebhookSlot, WebhookSlotViews>()
 
     private var updateDialog: Dialog? = null
+    private var keyBindDialog: Dialog? = null
     private var dialogStatusView: TextView? = null
     private var dialogNotesView: TextView? = null
     private var dialogProgressTrack: FrameLayout? = null
@@ -65,6 +88,7 @@ class SettingsHubActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
         setContentView(buildRoot())
         if (intent.getBooleanExtra(EXTRA_OPEN_UPDATER, false)) {
             window.decorView.post {
@@ -77,20 +101,24 @@ class SettingsHubActivity : Activity() {
         super.onResume()
         UpdateManager.addListener(updateListener)
         refreshWeatherSubtitle()
+        refreshWebhooksUi()
     }
 
     override fun onPause() {
         UpdateManager.removeListener(updateListener)
+        dismissKeyBindDialog()
         super.onPause()
     }
 
     override fun onDestroy() {
+        dismissKeyBindDialog()
         updateDialog?.dismiss()
         updateDialog = null
         super.onDestroy()
     }
 
     private fun buildRoot(): ScrollView = ScrollView(this).apply {
+        rootScrollView = this
         background = UiTheme.backdrop()
         isFillViewport = true
         clipChildren = false
@@ -105,6 +133,7 @@ class SettingsHubActivity : Activity() {
         clipToPadding = false
         addView(buildHeader())
         addView(buildAvailableGrid())
+        addView(buildWebhooksSection())
     }
 
     private fun buildHeader(): FrameLayout = FrameLayout(this).apply {
@@ -191,6 +220,7 @@ class SettingsHubActivity : Activity() {
         when (item.key) {
             KEY_UPDATE_CARD -> updateSubtitleView = subtitle
             KEY_WEATHER_CARD -> weatherSubtitleView = subtitle
+            KEY_WEBHOOKS_CARD -> webhooksSubtitleView = subtitle
         }
         addView(subtitle)
     }
@@ -244,6 +274,438 @@ class SettingsHubActivity : Activity() {
 
     private fun refreshWeatherSubtitle() {
         weatherSubtitleView?.text = weatherSubtitleText()
+    }
+
+    private fun webhooksSubtitleText(): String {
+        val active = WebhookMappingStore.activeCount(this)
+        return if (active > 0) {
+            "Home Assistant · $active active"
+        } else {
+            "Home Assistant · Remote keys"
+        }
+    }
+
+    private fun refreshWebhooksUi() {
+        webhooksSubtitleView?.text = webhooksSubtitleText()
+        WebhookSlot.entries.forEach(::refreshWebhookSlotRow)
+    }
+
+    private fun focusWebhooksSection() {
+        val section = webhooksSectionView ?: return
+        rootScrollView?.post {
+            rootScrollView?.smoothScrollTo(0, section.top)
+            firstWebhookFocusView?.requestFocus()
+        }
+    }
+
+    private fun buildWebhooksSection(): LinearLayout = LinearLayout(this).apply {
+        webhooksSectionView = this
+        orientation = LinearLayout.VERTICAL
+        clipChildren = false
+        clipToPadding = false
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(28) }
+
+        addView(TextView(this@SettingsHubActivity).apply {
+            text = "Home Assistant · Remote Webhooks"
+            textSize = 20f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(Color.WHITE)
+        })
+
+        addView(TextView(this@SettingsHubActivity).apply {
+            text = "Bind any remote button (e.g. Channel +/-, Rewind/FF, or Long Press on D-pad) to send local HTTP POST webhooks."
+            textSize = 12.5f
+            setTextColor(Color.parseColor("#7E8C9E"))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = dp(4)
+                bottomMargin = dp(14)
+            }
+        })
+
+        WebhookSlot.entries.forEachIndexed { index, slot ->
+            addView(buildWebhookSlotCard(slot, isFirst = index == 0))
+        }
+    }
+
+    private fun buildWebhookSlotCard(slot: WebhookSlot, isFirst: Boolean): LinearLayout {
+        val mapping = WebhookMappingStore.loadSlot(this, slot)
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(14), dp(18), dp(14))
+            background = UiTheme.glassCard(context, slot.accentHex, false, radiusDp = 16)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(12) }
+        }
+
+        val topRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+
+        val dot = View(this).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.parseColor(slot.accentHex))
+            }
+            layoutParams = LinearLayout.LayoutParams(dp(10), dp(10)).apply {
+                marginEnd = dp(10)
+            }
+        }
+
+        val titleCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+
+        titleCol.addView(TextView(this).apply {
+            text = slot.title
+            textSize = 15f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(Color.WHITE)
+        })
+
+        val keyLabelView = TextView(this).apply {
+            textSize = 12f
+            typeface = Typeface.MONOSPACE
+            setPadding(0, dp(2), 0, 0)
+        }
+        titleCol.addView(keyLabelView)
+
+        val enabledBtn = buildSlotActionButton("") {
+            val current = WebhookMappingStore.loadSlot(this, slot)
+            WebhookMappingStore.saveMapping(this, current.copy(enabled = !current.enabled))
+            refreshWebhooksUi()
+        }.apply {
+            (layoutParams as LinearLayout.LayoutParams).marginEnd = dp(8)
+        }
+
+        val triggerBtn = buildSlotActionButton("") {
+            val current = WebhookMappingStore.loadSlot(this, slot)
+            val nextMode = if (current.triggerMode == TriggerMode.SINGLE_PRESS) {
+                TriggerMode.LONG_PRESS
+            } else {
+                TriggerMode.SINGLE_PRESS
+            }
+            WebhookMappingStore.saveMapping(this, current.copy(triggerMode = nextMode))
+            refreshWebhooksUi()
+        }.apply {
+            (layoutParams as LinearLayout.LayoutParams).marginEnd = dp(8)
+        }
+
+        val bindBtn = buildSlotActionButton("Bind Key") {
+            openKeyBindDialog(slot)
+        }.apply {
+            (layoutParams as LinearLayout.LayoutParams).marginEnd = dp(8)
+        }
+        if (isFirst) firstWebhookFocusView = bindBtn
+
+        val clearBtn = buildSlotActionButton("Clear") {
+            val current = WebhookMappingStore.loadSlot(this, slot)
+            WebhookMappingStore.saveMapping(this, current.copy(keyCode = KeyEvent.KEYCODE_UNKNOWN))
+            refreshWebhooksUi()
+            Toast.makeText(this, "${slot.title} key cleared", Toast.LENGTH_SHORT).show()
+        }
+
+        topRow.addView(dot)
+        topRow.addView(titleCol)
+        topRow.addView(enabledBtn)
+        topRow.addView(triggerBtn)
+        topRow.addView(bindBtn)
+        topRow.addView(clearBtn)
+        card.addView(topRow)
+
+        val urlRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(10) }
+        }
+
+        lateinit var testBtn: TextView
+
+        val urlInput = EditText(this).apply {
+            setText(mapping.webhookUrl)
+            hint = slot.urlHint
+            textSize = 13f
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.parseColor("#546375"))
+            isSingleLine = true
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+            imeOptions = EditorInfo.IME_ACTION_DONE
+            setImeActionLabel("Done", EditorInfo.IME_ACTION_DONE)
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+            background = buildUrlFieldBackground(slot.accentHex, focused = false)
+            layoutParams = LinearLayout.LayoutParams(
+                0,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                1f
+            ).apply { marginEnd = dp(10) }
+
+            setOnFocusChangeListener { v, focused ->
+                v.background = buildUrlFieldBackground(slot.accentHex, focused)
+                if (!focused) {
+                    persistSlotUrl(slot, text?.toString().orEmpty())
+                }
+            }
+            setOnEditorActionListener { v, actionId, event ->
+                val isSubmitAction = actionId == EditorInfo.IME_ACTION_DONE ||
+                    actionId == EditorInfo.IME_ACTION_NEXT ||
+                    actionId == EditorInfo.IME_ACTION_GO ||
+                    actionId == EditorInfo.IME_ACTION_SEND ||
+                    (event != null && event.action == KeyEvent.ACTION_DOWN &&
+                        (event.keyCode == KeyEvent.KEYCODE_ENTER || event.keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER))
+                if (isSubmitAction) {
+                    persistSlotUrl(slot, text?.toString().orEmpty())
+                    hideSoftKeyboard(v)
+                    testBtn.requestFocus()
+                    true
+                } else {
+                    false
+                }
+            }
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+                override fun afterTextChanged(s: Editable?) {
+                    persistSlotUrl(slot, s?.toString().orEmpty())
+                }
+            })
+        }
+
+        testBtn = buildSlotActionButton("Test") {
+            val url = urlInput.text?.toString().orEmpty().trim()
+            persistSlotUrl(slot, url)
+            if (url.isEmpty()) {
+                Toast.makeText(this, "Enter a webhook URL first", Toast.LENGTH_SHORT).show()
+                return@buildSlotActionButton
+            }
+            Toast.makeText(this, "Sending test POST for ${slot.title}...", Toast.LENGTH_SHORT).show()
+            WebhookDispatcher.dispatchAsync(url) { result ->
+                if (!isFinishing && !isDestroyed) {
+                    Toast.makeText(this, "${slot.title}: ${result.message}", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+
+        urlRow.addView(urlInput)
+        urlRow.addView(testBtn)
+        card.addView(urlRow)
+
+        webhookSlotViews[slot] = WebhookSlotViews(
+            keyLabelView = keyLabelView,
+            enabledBtn = enabledBtn,
+            triggerBtn = triggerBtn,
+            urlInput = urlInput
+        )
+        refreshWebhookSlotRow(slot)
+        return card
+    }
+
+    private fun buildSlotActionButton(label: String, onClick: () -> Unit): TextView =
+        TextView(this).apply {
+            text = label
+            textSize = 12f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(Color.parseColor("#CBD5E1"))
+            gravity = Gravity.CENTER
+            isFocusable = true
+            isFocusableInTouchMode = true
+            setPadding(dp(14), dp(8), dp(14), dp(8))
+            background = UiTheme.pillButton(context, false)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+            setOnFocusChangeListener { v, focused ->
+                v.background = UiTheme.pillButton(context, focused)
+                v.animateFocus(focused, 1.05f)
+                setTextColor(if (focused) Color.WHITE else (v.tag as? Int ?: Color.parseColor("#CBD5E1")))
+            }
+            setOnClickListener { onClick() }
+        }
+
+    private fun buildUrlFieldBackground(accentHex: String, focused: Boolean): GradientDrawable =
+        GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(12).toFloat()
+            setColor(Color.parseColor(if (focused) "#8C0A1220" else "#59060B14"))
+            val strokeColor = if (focused) Color.parseColor(accentHex) else Color.parseColor("#24FFFFFF")
+            setStroke(dp(if (focused) 2 else 1), strokeColor)
+        }
+
+    private fun persistSlotUrl(slot: WebhookSlot, rawUrl: String) {
+        val current = WebhookMappingStore.loadSlot(this, slot)
+        val cleaned = rawUrl.trim()
+        if (current.webhookUrl != cleaned) {
+            WebhookMappingStore.saveMapping(this, current.copy(webhookUrl = cleaned))
+            webhooksSubtitleView?.text = webhooksSubtitleText()
+        }
+    }
+
+    private fun refreshWebhookSlotRow(slot: WebhookSlot) {
+        val views = webhookSlotViews[slot] ?: return
+        val mapping = WebhookMappingStore.loadSlot(this, slot)
+
+        val keyName = WebhookMappingStore.formatKeyName(mapping.keyCode)
+        val isBound = mapping.keyCode != KeyEvent.KEYCODE_UNKNOWN
+        views.keyLabelView.text = if (isBound) "Bound key: $keyName" else "Bound key: Not bound"
+        views.keyLabelView.setTextColor(
+            Color.parseColor(if (isBound) "#93C5FD" else "#64748B")
+        )
+
+        views.enabledBtn.text = if (mapping.enabled) "Enabled" else "Disabled"
+        val enabledColor = Color.parseColor(if (mapping.enabled) "#34D399" else "#94A3B8")
+        views.enabledBtn.tag = enabledColor
+        if (!views.enabledBtn.hasFocus()) {
+            views.enabledBtn.setTextColor(enabledColor)
+        }
+
+        views.triggerBtn.text = mapping.triggerMode.label
+        val triggerColor = Color.parseColor(
+            if (mapping.triggerMode == TriggerMode.LONG_PRESS) "#FBBF24" else "#CBD5E1"
+        )
+        views.triggerBtn.tag = triggerColor
+        if (!views.triggerBtn.hasFocus()) {
+            views.triggerBtn.setTextColor(triggerColor)
+        }
+
+        if (!views.urlInput.hasFocus() && views.urlInput.text?.toString() != mapping.webhookUrl) {
+            views.urlInput.setText(mapping.webhookUrl)
+        }
+    }
+
+    private fun hideSoftKeyboard(view: View) {
+        val imm = getSystemService(INPUT_METHOD_SERVICE) as? InputMethodManager
+        imm?.hideSoftInputFromWindow(view.windowToken, 0)
+    }
+
+    private fun openKeyBindDialog(slot: WebhookSlot) {
+        dismissKeyBindDialog()
+        val current = WebhookMappingStore.loadSlot(this, slot)
+        val openedAtUptimeMs = SystemClock.uptimeMillis()
+        val capturedOnce = AtomicBoolean(false)
+
+        var dialogRef: Dialog? = null
+        fun completeCapture(code: Int) {
+            if (!capturedOnce.compareAndSet(false, true)) return
+            HomeRedirectService.stopKeyCapture()
+            if (isFinishing || isDestroyed) return
+            val latest = WebhookMappingStore.loadSlot(this@SettingsHubActivity, slot)
+            WebhookMappingStore.saveMapping(
+                this@SettingsHubActivity,
+                latest.copy(keyCode = code)
+            )
+            refreshWebhooksUi()
+            Toast.makeText(
+                this@SettingsHubActivity,
+                "${slot.title} bound to ${KeyEvent.keyCodeToString(code)}",
+                Toast.LENGTH_SHORT
+            ).show()
+            dialogRef?.dismiss()
+        }
+
+        val dialog = object : Dialog(this@SettingsHubActivity) {
+            override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+                if (event.action == KeyEvent.ACTION_DOWN) {
+                    if (event.downTime < openedAtUptimeMs || event.repeatCount > 0) {
+                        return true
+                    }
+                    val code = event.keyCode
+                    if (code == KeyEvent.KEYCODE_BACK) {
+                        dismiss()
+                        return true
+                    }
+                    if (code == KeyEvent.KEYCODE_HOME ||
+                        code == KeyEvent.KEYCODE_POWER ||
+                        code == KeyEvent.KEYCODE_UNKNOWN
+                    ) {
+                        return false
+                    }
+                    completeCapture(code)
+                    return true
+                }
+                if (event.action == KeyEvent.ACTION_UP) {
+                    return true
+                }
+                return super.dispatchKeyEvent(event)
+            }
+        }.apply {
+            requestWindowFeature(Window.FEATURE_NO_TITLE)
+            window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        }
+        dialogRef = dialog
+
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(28), dp(24), dp(28), dp(24))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(20).toFloat()
+                setColor(Color.parseColor("#F00C1322"))
+                setStroke(dp(1), Color.parseColor(slot.accentHex))
+            }
+            layoutParams = LinearLayout.LayoutParams(dp(480), LinearLayout.LayoutParams.WRAP_CONTENT)
+        }
+
+        card.addView(TextView(this).apply {
+            text = "Bind Key · ${slot.title}"
+            textSize = 20f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(Color.WHITE)
+        })
+
+        card.addView(TextView(this).apply {
+            text = "Current: ${WebhookMappingStore.formatKeyName(current.keyCode)}"
+            textSize = 13f
+            typeface = Typeface.MONOSPACE
+            setTextColor(Color.parseColor("#93C5FD"))
+            setPadding(0, dp(8), 0, dp(12))
+        })
+
+        card.addView(TextView(this).apply {
+            text = "Press any button on your remote now to bind it to ${slot.title}.\n\nSupports Volume +/-, Mute (non-IR), Channel +/-, Rewind/FF, or D-pad keys with Long Press."
+            textSize = 13.5f
+            setTextColor(Color.parseColor("#CBD5E1"))
+            setLineSpacing(dp(3).toFloat(), 1f)
+        })
+
+        card.addView(TextView(this).apply {
+            text = "Press Back to cancel"
+            textSize = 12f
+            setTextColor(Color.parseColor("#6E7C8E"))
+            setPadding(0, dp(18), 0, 0)
+        })
+
+        dialog.setContentView(card)
+        dialog.setOnDismissListener {
+            HomeRedirectService.stopKeyCapture()
+            keyBindDialog = null
+        }
+
+        HomeRedirectService.startKeyCapture(::completeCapture)
+        keyBindDialog = dialog
+        dialog.show()
+        dialog.window?.setLayout(dp(500), LinearLayout.LayoutParams.WRAP_CONTENT)
+    }
+
+    private fun dismissKeyBindDialog() {
+        HomeRedirectService.stopKeyCapture()
+        keyBindDialog?.dismiss()
+        keyBindDialog = null
     }
 
     private fun renderUpdateCardSubtitle(state: UpdateState) {
@@ -712,6 +1174,16 @@ class SettingsHubActivity : Activity() {
             "#047857",
             "#064E3B",
             onCustomClick = ::openUpdateDialog
+        ),
+        SettingsItem(
+            KEY_WEBHOOKS_CARD,
+            "webhook",
+            "Remote Webhooks",
+            webhooksSubtitleText(),
+            "#2DD4BF",
+            "#0D9488",
+            "#115E59",
+            onCustomClick = ::focusWebhooksSection
         )
     )
 
@@ -719,6 +1191,7 @@ class SettingsHubActivity : Activity() {
         const val EXTRA_OPEN_UPDATER = "open_updater"
         private const val KEY_UPDATE_CARD = "glassdock_updates"
         private const val KEY_WEATHER_CARD = "glassdock_weather"
+        private const val KEY_WEBHOOKS_CARD = "glassdock_webhooks"
         private const val FIRE_TV_SETTINGS_PACKAGE = "com.amazon.tv.settings.v2"
         private val BLOCKED_SETTINGS_HOSTS = setOf(
             "com.amazon.tv.launcher",

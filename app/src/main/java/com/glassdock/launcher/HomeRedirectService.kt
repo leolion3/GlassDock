@@ -6,21 +6,41 @@ import android.content.pm.PackageManager
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
 /**
  * TV-agnostic AccessibilityService that intercepts stock launcher appearances across
- * Fire OS, Android TV, Google TV, and OEM TV launchers and redirects back to Glass Dock.
+ * Fire OS, Android TV, Google TV, and OEM TV launchers and redirects back to Glass Dock,
+ * and optionally intercepts configured remote buttons to fire local Home Assistant webhooks.
  */
 class HomeRedirectService : AccessibilityService() {
 
     private val handler = Handler(Looper.getMainLooper())
     private val overlayActive = AtomicBoolean(false)
 
+    private val keyInterceptor = KeyEventInterceptor(
+        scheduler = object : KeyEventInterceptor.DelayScheduler {
+            override fun schedule(delayMs: Long, action: () -> Unit): KeyEventInterceptor.Cancellable {
+                val runnable = Runnable(action)
+                handler.postDelayed(runnable, delayMs)
+                return object : KeyEventInterceptor.Cancellable {
+                    override fun cancel() {
+                        handler.removeCallbacks(runnable)
+                    }
+                }
+            }
+        },
+        onTrigger = { mapping ->
+            WebhookDispatcher.dispatchAsync(mapping.webhookUrl)
+        }
+    )
+
     @Volatile
     private var stockLauncherPackages: Set<String> = KNOWN_STOCK_LAUNCHERS
+    private var capturedDownKeyCode: Int = KeyEvent.KEYCODE_UNKNOWN
 
     private val verifyRedirect = Runnable {
         if (shouldVerifyRedirect()) {
@@ -31,6 +51,90 @@ class HomeRedirectService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         stockLauncherPackages = resolveStockLauncherPackages()
+        WebhookMappingStore.reload(this)
+    }
+
+    override fun onKeyEvent(event: KeyEvent?): Boolean {
+        if (event == null) return false
+
+        val captureListener = keyCaptureListener
+        if (captureListener != null) {
+            return handleKeyCaptureEvent(event, captureListener)
+        }
+        if (capturedDownKeyCode != KeyEvent.KEYCODE_UNKNOWN &&
+            event.action == KeyEvent.ACTION_UP &&
+            event.keyCode == capturedDownKeyCode
+        ) {
+            capturedDownKeyCode = KeyEvent.KEYCODE_UNKNOWN
+            return true
+        }
+
+        return runCatching {
+            val mappings = WebhookMappingStore.activeMappingsForKey(this, event.keyCode)
+            if (mappings.isNotEmpty()) {
+                return@runCatching keyInterceptor.handleKeyEvent(
+                    action = event.action,
+                    keyCode = event.keyCode,
+                    repeatCount = event.repeatCount,
+                    isCanceled = (event.flags and KeyEvent.FLAG_CANCELED) != 0,
+                    mappings = mappings
+                )
+            }
+
+            if (event.keyCode == KeyEvent.KEYCODE_SETTINGS) {
+                return@runCatching handleGlobalSettingsKey(event)
+            }
+
+            keyInterceptor.handleKeyEvent(
+                action = event.action,
+                keyCode = event.keyCode,
+                repeatCount = event.repeatCount,
+                isCanceled = (event.flags and KeyEvent.FLAG_CANCELED) != 0,
+                mappings = emptyList()
+            )
+        }.getOrDefault(false)
+    }
+
+    private fun handleKeyCaptureEvent(event: KeyEvent, listener: (Int) -> Unit): Boolean {
+        keyInterceptor.reset()
+        val code = event.keyCode
+        if (event.action == KeyEvent.ACTION_DOWN) {
+            if (event.downTime < keyCaptureStartedAtMs.get() || event.repeatCount > 0) {
+                return true
+            }
+            if (code == KeyEvent.KEYCODE_BACK ||
+                code == KeyEvent.KEYCODE_HOME ||
+                code == KeyEvent.KEYCODE_POWER ||
+                code == KeyEvent.KEYCODE_UNKNOWN
+            ) {
+                return false
+            }
+            capturedDownKeyCode = code
+            keyCaptureListener = null
+            handler.post { listener(code) }
+            return true
+        }
+        if (event.action == KeyEvent.ACTION_UP) {
+            if (code == KeyEvent.KEYCODE_BACK) return false
+            if (code == capturedDownKeyCode) {
+                capturedDownKeyCode = KeyEvent.KEYCODE_UNKNOWN
+            }
+            return true
+        }
+        return false
+    }
+
+    private fun handleGlobalSettingsKey(event: KeyEvent): Boolean {
+        return when (event.action) {
+            KeyEvent.ACTION_DOWN -> {
+                if (event.repeatCount == 0) {
+                    launchGlassDockSettings()
+                }
+                true
+            }
+            KeyEvent.ACTION_UP -> true
+            else -> false
+        }
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -50,14 +154,22 @@ class HomeRedirectService : AccessibilityService() {
 
     override fun onInterrupt() {
         handler.removeCallbacks(verifyRedirect)
+        keyInterceptor.reset()
     }
 
     override fun onDestroy() {
         handler.removeCallbacks(verifyRedirect)
+        keyInterceptor.reset()
         super.onDestroy()
     }
 
     private fun handleStockLauncherEvent(className: String) {
+        if (isStockLauncherSettings(className)) {
+            overlayActive.set(false)
+            handler.removeCallbacks(verifyRedirect)
+            launchGlassDockSettings()
+            return
+        }
         if (isAllowedOverlay(className)) {
             overlayActive.set(true)
             handler.removeCallbacks(verifyRedirect)
@@ -104,12 +216,29 @@ class HomeRedirectService : AccessibilityService() {
         val homeIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
         val resolved =
             packageManager.queryIntentActivities(homeIntent, PackageManager.MATCH_DEFAULT_ONLY)
-        val discovered = resolved.mapNotNull { it.activityInfo?.packageName }.toSet()
+        val discovered = resolved.mapNotNull { info ->
+            val act = info.activityInfo ?: return@mapNotNull null
+            val pkg = act.packageName ?: return@mapNotNull null
+            val cls = act.name.orEmpty()
+            if (isExcludedHomeCandidate(pkg, cls)) null else pkg
+        }.toSet()
         return (KNOWN_STOCK_LAUNCHERS + discovered) - packageName
     }
 
     private fun launchGlassDock() {
         val intent = Intent(this, HomeActivity::class.java).apply {
+            addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                        Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+            )
+        }
+        startActivity(intent)
+    }
+
+    private fun launchGlassDockSettings() {
+        val intent = Intent(this, SettingsHubActivity::class.java).apply {
             addFlags(
                 Intent.FLAG_ACTIVITY_NEW_TASK or
                         Intent.FLAG_ACTIVITY_SINGLE_TOP or
@@ -135,6 +264,18 @@ class HomeRedirectService : AccessibilityService() {
             "com.sony.dtv.homelauncher"
         )
 
+        private val EXCLUDED_NON_LAUNCHER_PACKAGES = setOf(
+            "com.amazon.tv.settings.v2",
+            "com.android.tv.settings",
+            "com.android.settings",
+            "com.google.android.tv.settings"
+        )
+
+        private val STOCK_LAUNCHER_SETTINGS_CLASSES = listOf(
+            "MainSettingsActivity",
+            ".SettingsActivity"
+        )
+
         private val ALLOWED_OVERLAY_MARKERS = listOf(
             "Setting",
             "Menu",
@@ -150,6 +291,23 @@ class HomeRedirectService : AccessibilityService() {
         )
 
         private val pausedUntilMs = AtomicLong(0L)
+        private val keyCaptureStartedAtMs = AtomicLong(0L)
+
+        @Volatile
+        private var keyCaptureListener: ((Int) -> Unit)? = null
+
+        internal fun isExcludedHomeCandidate(packageName: String, className: String): Boolean {
+            if (className.contains("FallbackHome", ignoreCase = true)) return true
+            if (packageName in EXCLUDED_NON_LAUNCHER_PACKAGES) return true
+            return packageName.contains(".settings", ignoreCase = true)
+        }
+
+        internal fun isStockLauncherSettings(className: String): Boolean {
+            return STOCK_LAUNCHER_SETTINGS_CLASSES.any { marker ->
+                className.endsWith(marker, ignoreCase = true) ||
+                    className.contains(marker, ignoreCase = true)
+            }
+        }
 
         /**
          * Temporarily suspends Home redirection (e.g., when opening a system Settings
@@ -160,6 +318,20 @@ class HomeRedirectService : AccessibilityService() {
         fun pauseRedirectTemporarily(durationMs: Long = DEFAULT_PAUSE_MS) {
             val targetUntil = SystemClock.elapsedRealtime() + durationMs.coerceAtLeast(0L)
             pausedUntilMs.accumulateAndGet(targetUntil, ::maxOf)
+        }
+
+        /**
+         * Captures the next hardware remote key directly inside AccessibilityService.onKeyEvent
+         * (including system-level keys such as VOLUME_UP, VOLUME_DOWN, VOLUME_MUTE, and SETTINGS)
+         * while SettingsHubActivity's Bind Key dialog is open.
+         */
+        fun startKeyCapture(onCaptured: (Int) -> Unit) {
+            keyCaptureStartedAtMs.set(SystemClock.uptimeMillis())
+            keyCaptureListener = onCaptured
+        }
+
+        fun stopKeyCapture() {
+            keyCaptureListener = null
         }
     }
 }

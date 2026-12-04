@@ -444,6 +444,7 @@ class UtilityIconView(context: Context, private val type: String) : View(context
             "bluetooth" -> drawBluetooth(canvas, cx, cy, w)
             "update" -> drawUpdate(canvas, cx, cy, w)
             "weather" -> drawWeather(canvas, cx, cy, w)
+            "webhook" -> drawWebhook(canvas, cx, cy, w)
             else -> drawGear(canvas, cx, cy, w)
         }
     }
@@ -544,5 +545,24 @@ class UtilityIconView(context: Context, private val type: String) : View(context
             val y2 = cy + (r * 1.95f * sin(angle)).toFloat()
             canvas.drawLine(x1, y1, x2, y2, paint)
         }
+    }
+
+    private fun drawWebhook(canvas: Canvas, cx: Float, cy: Float, w: Float) {
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = w * 0.06f
+        paint.strokeCap = Paint.Cap.ROUND
+        // Remote body
+        rect.set(cx - w * 0.16f, cy - w * 0.10f, cx + w * 0.16f, cy + w * 0.32f)
+        canvas.drawRoundRect(rect, w * 0.08f, w * 0.08f, paint)
+        // Signal arcs above remote
+        for (factor in floatArrayOf(0.28f, 0.17f)) {
+            val r = w * factor
+            rect.set(cx - r, cy - w * 0.10f - r, cx + r, cy - w * 0.10f + r)
+            canvas.drawArc(rect, 225f, 90f, false, paint)
+        }
+        // D-pad / action dot on remote
+        paint.style = Paint.Style.FILL
+        canvas.drawCircle(cx, cy + w * 0.06f, w * 0.045f, paint)
+        canvas.drawCircle(cx, cy + w * 0.20f, w * 0.03f, paint)
     }
 }
