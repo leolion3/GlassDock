@@ -68,10 +68,12 @@ class SettingsHubActivity : Activity() {
     private var updateSubtitleView: TextView? = null
     private var weatherSubtitleView: TextView? = null
     private var webhooksSubtitleView: TextView? = null
+    private var screensaverSubtitleView: TextView? = null
     private val webhookSlotViews = mutableMapOf<WebhookSlot, WebhookSlotViews>()
 
     private var updateDialog: Dialog? = null
     private var keyBindDialog: Dialog? = null
+    private var screensaverDialog: Dialog? = null
     private var dialogStatusView: TextView? = null
     private var dialogNotesView: TextView? = null
     private var dialogProgressTrack: FrameLayout? = null
@@ -102,6 +104,7 @@ class SettingsHubActivity : Activity() {
         UpdateManager.addListener(updateListener)
         HomeRedirectService.ensureVolumeMonitorStarted()
         refreshWeatherSubtitle()
+        refreshScreensaverSubtitle()
         refreshWebhooksUi()
     }
 
@@ -113,6 +116,8 @@ class SettingsHubActivity : Activity() {
 
     override fun onDestroy() {
         dismissKeyBindDialog()
+        screensaverDialog?.dismiss()
+        screensaverDialog = null
         updateDialog?.dismiss()
         updateDialog = null
         super.onDestroy()
@@ -222,6 +227,7 @@ class SettingsHubActivity : Activity() {
             KEY_UPDATE_CARD -> updateSubtitleView = subtitle
             KEY_WEATHER_CARD -> weatherSubtitleView = subtitle
             KEY_WEBHOOKS_CARD -> webhooksSubtitleView = subtitle
+            KEY_SCREENSAVER_CARD -> screensaverSubtitleView = subtitle
         }
         addView(subtitle)
     }
@@ -275,6 +281,168 @@ class SettingsHubActivity : Activity() {
 
     private fun refreshWeatherSubtitle() {
         weatherSubtitleView?.text = weatherSubtitleText()
+    }
+
+    private fun screensaverSubtitleText(): String {
+        val timeoutMs = ScreensaverPrefs.getTimeoutMs(this)
+        val label = ScreensaverPrefs.formatTimeoutLabel(timeoutMs)
+        return if (timeoutMs <= 0L) "Off · Manual launch only" else "Idle timeout: $label"
+    }
+
+    private fun refreshScreensaverSubtitle() {
+        screensaverSubtitleView?.text = screensaverSubtitleText()
+    }
+
+    private fun openScreensaverDialog() {
+        screensaverDialog?.dismiss()
+
+        val dialog = Dialog(this).apply {
+            requestWindowFeature(Window.FEATURE_NO_TITLE)
+            window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        }
+
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(28), dp(24), dp(28), dp(24))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(20).toFloat()
+                setColor(Color.parseColor("#F00C1322"))
+                setStroke(dp(1), Color.parseColor("#33FFFFFF"))
+            }
+            layoutParams = LinearLayout.LayoutParams(dp(500), LinearLayout.LayoutParams.WRAP_CONTENT)
+        }
+
+        card.addView(TextView(this).apply {
+            text = "Screensaver"
+            textSize = 22f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(Color.WHITE)
+        })
+
+        card.addView(TextView(this).apply {
+            text = "Activates automatically after the idle timeout when no video or audio is streaming."
+            textSize = 13.5f
+            setTextColor(Color.parseColor("#9FB0C4"))
+            setPadding(0, dp(8), 0, dp(16))
+        })
+
+        val optionGrid = GridLayout(this).apply {
+            columnCount = 4
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(20) }
+        }
+
+        val optionViews = mutableListOf<Pair<ScreensaverPrefs.TimeoutOption, TextView>>()
+
+        fun styleTimeoutOption(option: ScreensaverPrefs.TimeoutOption, view: TextView, focused: Boolean) {
+            val selected = ScreensaverPrefs.getTimeoutMs(this) == option.timeoutMs
+            view.background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(16).toFloat()
+                setColor(
+                    Color.parseColor(
+                        when {
+                            focused -> "#2A364F"
+                            selected -> "#3338BDF8"
+                            else -> "#660D121D"
+                        }
+                    )
+                )
+                val strokeColor = when {
+                    focused -> Color.WHITE
+                    selected -> Color.parseColor("#38BDF8")
+                    else -> Color.parseColor("#24FFFFFF")
+                }
+                setStroke(dp(if (focused || selected) 2 else 1), strokeColor)
+            }
+            view.setTextColor(
+                when {
+                    focused -> Color.WHITE
+                    selected -> Color.parseColor("#38BDF8")
+                    else -> Color.parseColor("#CBD5E1")
+                }
+            )
+        }
+
+        fun refreshAllOptionStyles() {
+            optionViews.forEach { (opt, v) -> styleTimeoutOption(opt, v, v.hasFocus()) }
+        }
+
+        var selectedFocusView: View? = null
+        val currentTimeout = ScreensaverPrefs.getTimeoutMs(this)
+
+        ScreensaverPrefs.TIMEOUT_OPTIONS.forEach { option ->
+            val btn = TextView(this).apply {
+                text = option.label
+                textSize = 13f
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                gravity = Gravity.CENTER
+                isFocusable = true
+                isFocusableInTouchMode = true
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+                layoutParams = GridLayout.LayoutParams().apply {
+                    width = dp(100)
+                    height = GridLayout.LayoutParams.WRAP_CONTENT
+                    setMargins(dp(4), dp(4), dp(4), dp(4))
+                }
+                setOnFocusChangeListener { _, focused ->
+                    animateFocus(focused, 1.05f)
+                    styleTimeoutOption(option, this, focused)
+                }
+                setOnClickListener {
+                    ScreensaverPrefs.setTimeoutMs(this@SettingsHubActivity, option.timeoutMs)
+                    HomeRedirectService.refreshIdleScreensaverTimer()
+                    refreshScreensaverSubtitle()
+                    refreshAllOptionStyles()
+                    val msg = if (option.timeoutMs <= 0L) {
+                        "Screensaver auto-start turned off"
+                    } else {
+                        "Screensaver timeout set to ${option.label}"
+                    }
+                    Toast.makeText(this@SettingsHubActivity, msg, Toast.LENGTH_SHORT).show()
+                }
+            }
+            optionViews.add(option to btn)
+            styleTimeoutOption(option, btn, focused = false)
+            if (option.timeoutMs == currentTimeout) {
+                selectedFocusView = btn
+            }
+            optionGrid.addView(btn)
+        }
+        card.addView(optionGrid)
+
+        val buttonRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END or Gravity.CENTER_VERTICAL
+        }
+
+        val startNowBtn = buildDialogButton("Start Now") {
+            dialog.dismiss()
+            startActivity(Intent(this, ScreensaverActivity::class.java))
+        }.apply {
+            (layoutParams as LinearLayout.LayoutParams).marginEnd = dp(10)
+        }
+
+        val closeBtn = buildDialogButton("Close") {
+            dialog.dismiss()
+        }
+
+        buttonRow.addView(startNowBtn)
+        buttonRow.addView(closeBtn)
+        card.addView(buttonRow)
+
+        dialog.setContentView(card)
+        dialog.setOnDismissListener {
+            screensaverDialog = null
+        }
+
+        screensaverDialog = dialog
+        dialog.show()
+        dialog.window?.setLayout(dp(500), LinearLayout.LayoutParams.WRAP_CONTENT)
+        (selectedFocusView ?: startNowBtn).requestFocus()
     }
 
     private fun webhooksSubtitleText(): String {
@@ -1152,14 +1320,14 @@ class SettingsHubActivity : Activity() {
             )
         ),
         SettingsItem(
-            "screensaver",
+            KEY_SCREENSAVER_CARD,
             "display",
             "Screensaver",
-            "Start ambient clock now",
+            screensaverSubtitleText(),
             "#38BDF8",
             "#0F172A",
             "#1E293B",
-            onCustomClick = { startActivity(Intent(this, ScreensaverActivity::class.java)) }
+            onCustomClick = ::openScreensaverDialog
         ),
         SettingsItem(
             KEY_WEATHER_CARD,
@@ -1198,6 +1366,7 @@ class SettingsHubActivity : Activity() {
         private const val KEY_UPDATE_CARD = "glassdock_updates"
         private const val KEY_WEATHER_CARD = "glassdock_weather"
         private const val KEY_WEBHOOKS_CARD = "glassdock_webhooks"
+        private const val KEY_SCREENSAVER_CARD = "glassdock_screensaver"
         private const val FIRE_TV_SETTINGS_PACKAGE = "com.amazon.tv.settings.v2"
         private val BLOCKED_SETTINGS_HOSTS = setOf(
             "com.amazon.tv.launcher",

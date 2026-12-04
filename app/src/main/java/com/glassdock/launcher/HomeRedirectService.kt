@@ -43,11 +43,16 @@ class HomeRedirectService : AccessibilityService() {
     private var capturedDownKeyCode: Int = KeyEvent.KEYCODE_UNKNOWN
     private val lastNativeKeyEventMs = mutableMapOf<Int, Long>()
     private var volumeKeyMonitor: FireOsVolumeKeyMonitor? = null
+    private var lastActivityUptimeMs: Long = SystemClock.uptimeMillis()
 
     private val verifyRedirect = Runnable {
         if (shouldVerifyRedirect()) {
             launchGlassDock()
         }
+    }
+
+    private val idleScreensaverCheck = Runnable {
+        evaluateIdleScreensaver()
     }
 
     override fun onServiceConnected() {
@@ -56,11 +61,13 @@ class HomeRedirectService : AccessibilityService() {
         stockLauncherPackages = resolveStockLauncherPackages()
         WebhookMappingStore.reload(this)
         startVolumeKeyMonitorIfPermitted()
+        noteUserActivity()
     }
 
     override fun onKeyEvent(event: KeyEvent?): Boolean {
         if (event == null) return false
         lastNativeKeyEventMs[event.keyCode] = SystemClock.uptimeMillis()
+        noteUserActivity()
 
         val captureListener = keyCaptureListener
         if (captureListener != null) {
@@ -144,9 +151,19 @@ class HomeRedirectService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (!isWindowStateEvent(event)) return
+        noteUserActivity()
         if (isTemporarilyPaused()) return
 
         val pkg = event?.packageName?.toString() ?: return
+        if (isStockScreensaver(pkg)) {
+            if (ScreensaverPrefs.getTimeoutMs(this) > 0L &&
+                !ScreensaverActivity.isRunning &&
+                !ScreensaverPrefs.isMediaOrStreamingActive(this)
+            ) {
+                launchGlassDockScreensaver()
+            }
+            return
+        }
         if (isPackageInstaller(pkg)) {
             overlayActive.set(true)
             handler.removeCallbacks(verifyRedirect)
@@ -159,6 +176,7 @@ class HomeRedirectService : AccessibilityService() {
 
     override fun onInterrupt() {
         handler.removeCallbacks(verifyRedirect)
+        handler.removeCallbacks(idleScreensaverCheck)
         keyInterceptor.reset()
     }
 
@@ -169,6 +187,7 @@ class HomeRedirectService : AccessibilityService() {
         volumeKeyMonitor?.stop()
         volumeKeyMonitor = null
         handler.removeCallbacks(verifyRedirect)
+        handler.removeCallbacks(idleScreensaverCheck)
         keyInterceptor.reset()
         super.onDestroy()
     }
@@ -189,6 +208,7 @@ class HomeRedirectService : AccessibilityService() {
         if (SystemClock.uptimeMillis() - lastNative < NATIVE_KEY_DEDUP_WINDOW_MS) {
             return
         }
+        noteUserActivity()
 
         val captureListener = keyCaptureListener
         if (captureListener != null) {
@@ -259,6 +279,63 @@ class HomeRedirectService : AccessibilityService() {
         return pkg.contains("packageinstaller", ignoreCase = true)
     }
 
+    private fun isStockScreensaver(pkg: String): Boolean {
+        return pkg in STOCK_SCREENSAVER_PACKAGES
+    }
+
+    private fun noteUserActivity() {
+        lastActivityUptimeMs = SystemClock.uptimeMillis()
+        scheduleIdleScreensaverCheck()
+    }
+
+    private fun scheduleIdleScreensaverCheck(delayOverrideMs: Long? = null) {
+        handler.removeCallbacks(idleScreensaverCheck)
+        val timeoutMs = ScreensaverPrefs.getTimeoutMs(this)
+        if (timeoutMs <= 0L) return
+        val delayMs = (delayOverrideMs ?: minOf(timeoutMs, IDLE_POLL_INTERVAL_MS))
+            .coerceAtLeast(MIN_IDLE_CHECK_MS)
+        handler.postDelayed(idleScreensaverCheck, delayMs)
+    }
+
+    private fun evaluateIdleScreensaver() {
+        val timeoutMs = ScreensaverPrefs.getTimeoutMs(this)
+        if (timeoutMs <= 0L) return
+
+        if (!ScreensaverPrefs.isDeviceInteractive(this) ||
+            ScreensaverActivity.isRunning ||
+            keyCaptureListener != null
+        ) {
+            scheduleIdleScreensaverCheck(minOf(timeoutMs, IDLE_POLL_INTERVAL_MS))
+            return
+        }
+
+        if (ScreensaverPrefs.isMediaOrStreamingActive(this)) {
+            lastActivityUptimeMs = SystemClock.uptimeMillis()
+            scheduleIdleScreensaverCheck(minOf(timeoutMs, IDLE_POLL_INTERVAL_MS))
+            return
+        }
+
+        val elapsedMs = SystemClock.uptimeMillis() - lastActivityUptimeMs
+        if (elapsedMs < timeoutMs) {
+            val remainingMs = timeoutMs - elapsedMs
+            scheduleIdleScreensaverCheck(minOf(remainingMs, IDLE_POLL_INTERVAL_MS))
+            return
+        }
+
+        lastActivityUptimeMs = SystemClock.uptimeMillis()
+        launchGlassDockScreensaver()
+    }
+
+    private fun launchGlassDockScreensaver() {
+        val intent = Intent(this, ScreensaverActivity::class.java).apply {
+            addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP
+            )
+        }
+        runCatching { startActivity(intent) }
+    }
+
     private fun isAllowedOverlay(className: String): Boolean {
         return ALLOWED_OVERLAY_MARKERS.any { className.contains(it, ignoreCase = true) }
     }
@@ -305,6 +382,13 @@ class HomeRedirectService : AccessibilityService() {
         private const val SECOND_VERIFY_DELAY_MS = 850L
         private const val DEFAULT_PAUSE_MS = 3_000L
         private const val NATIVE_KEY_DEDUP_WINDOW_MS = 150L
+        private const val IDLE_POLL_INTERVAL_MS = 30_000L
+        private const val MIN_IDLE_CHECK_MS = 1_000L
+
+        private val STOCK_SCREENSAVER_PACKAGES = setOf(
+            "com.amazon.ftv.screensaver",
+            "com.amazon.tv.ftvambient"
+        )
 
         private val KNOWN_STOCK_LAUNCHERS = setOf(
             "com.amazon.tv.launcher",
@@ -353,6 +437,13 @@ class HomeRedirectService : AccessibilityService() {
 
         fun ensureVolumeMonitorStarted() {
             activeInstance?.startVolumeKeyMonitorIfPermitted()
+        }
+
+        fun refreshIdleScreensaverTimer() {
+            val service = activeInstance ?: return
+            service.handler.post {
+                service.noteUserActivity()
+            }
         }
 
         internal fun isExcludedHomeCandidate(packageName: String, className: String): Boolean {

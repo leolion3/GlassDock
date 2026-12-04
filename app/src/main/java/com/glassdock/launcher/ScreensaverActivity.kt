@@ -25,11 +25,15 @@ import kotlin.random.Random
 
 class ScreensaverActivity : Activity() {
 
-    private companion object {
-        const val CLOCK_TICK_MS = 15_000L
-        const val DRIFT_INTERVAL_MS = 28_000L
-        const val PHOTO_ROTATE_MS = 35_000L
-        const val LAUNCH_GUARD_MS = 450L
+    companion object {
+        private const val CLOCK_TICK_MS = 15_000L
+        private const val DRIFT_INTERVAL_MS = 28_000L
+        private const val PHOTO_ROTATE_MS = 35_000L
+        private const val LAUNCH_GUARD_MS = 450L
+
+        @Volatile
+        var isRunning: Boolean = false
+            private set
     }
 
     private val handler = Handler(Looper.getMainLooper())
@@ -92,6 +96,7 @@ class ScreensaverActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        isRunning = true
         updateClockAndDate()
         handler.removeCallbacks(clockTickTask)
         handler.removeCallbacks(driftTask)
@@ -104,10 +109,17 @@ class ScreensaverActivity : Activity() {
     }
 
     override fun onPause() {
+        isRunning = false
         handler.removeCallbacks(clockTickTask)
         handler.removeCallbacks(driftTask)
         handler.removeCallbacks(rotatePhotoTask)
+        HomeRedirectService.refreshIdleScreensaverTimer()
         super.onPause()
+    }
+
+    override fun onDestroy() {
+        isRunning = false
+        super.onDestroy()
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {

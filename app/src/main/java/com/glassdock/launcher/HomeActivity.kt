@@ -48,8 +48,16 @@ class HomeActivity : Activity() {
     private var renderedPinnedKeys: List<String> = emptyList()
     private var backInvokedCallback: Any? = null
     private var packageReceiverRegistered = false
+    private var isActivityResumed = false
 
     private val startScreensaver = Runnable {
+        if (!isActivityResumed || isFinishing || isDestroyed || !hasWindowFocus()) {
+            return@Runnable
+        }
+        if (ScreensaverActivity.isRunning || ScreensaverPrefs.isMediaOrStreamingActive(this)) {
+            resetIdleTimer()
+            return@Runnable
+        }
         startActivity(Intent(this, ScreensaverActivity::class.java))
     }
 
@@ -80,6 +88,7 @@ class HomeActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        isActivityResumed = true
         resetIdleTimer()
         refreshPinnedAppsAsync()
         WeatherClient.fetchIfStaleAsync(this) { formatted ->
@@ -90,12 +99,29 @@ class HomeActivity : Activity() {
     }
 
     override fun onPause() {
+        isActivityResumed = false
         UpdateManager.removeListener(updateListener)
         mainHandler.removeCallbacks(startScreensaver)
         super.onPause()
     }
 
+    override fun onStop() {
+        isActivityResumed = false
+        mainHandler.removeCallbacks(startScreensaver)
+        super.onStop()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && isActivityResumed) {
+            resetIdleTimer()
+        } else {
+            mainHandler.removeCallbacks(startScreensaver)
+        }
+    }
+
     override fun onDestroy() {
+        isActivityResumed = false
         unregisterBackInterceptor()
         unregisterPackageChangeReceiver()
         mainHandler.removeCallbacks(startScreensaver)
@@ -104,7 +130,9 @@ class HomeActivity : Activity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        resetIdleTimer()
+        if (isActivityResumed && hasWindowFocus()) {
+            resetIdleTimer()
+        }
         return super.dispatchKeyEvent(event)
     }
 
@@ -171,7 +199,10 @@ class HomeActivity : Activity() {
 
     private fun resetIdleTimer() {
         mainHandler.removeCallbacks(startScreensaver)
-        mainHandler.postDelayed(startScreensaver, 180_000L)
+        if (!isActivityResumed || !hasWindowFocus()) return
+        val timeoutMs = ScreensaverPrefs.getTimeoutMs(this)
+        if (timeoutMs <= 0L) return
+        mainHandler.postDelayed(startScreensaver, timeoutMs)
     }
 
     private fun refreshPinnedAppsAsync() {

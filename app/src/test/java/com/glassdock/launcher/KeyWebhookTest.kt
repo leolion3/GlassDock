@@ -1,5 +1,6 @@
 package com.glassdock.launcher
 
+import android.media.AudioAttributes
 import android.view.KeyEvent
 import com.sun.net.httpserver.HttpServer
 import org.junit.Assert.assertEquals
@@ -222,6 +223,18 @@ class KeyWebhookTest {
             null,
             FireOsVolumeKeyMonitor.parseVolumeKeyLine("Received Key name: FAST_FORWARD, code: 90, action: 0")
         )
+    }
+
+    @Test
+    fun screensaverPrefsFormatsTimeoutsAndDetectsMediaUsage() {
+        assertEquals("Off", ScreensaverPrefs.formatTimeoutLabel(0L))
+        assertEquals("1 min", ScreensaverPrefs.formatTimeoutLabel(60_000L))
+        assertEquals("3 min", ScreensaverPrefs.formatTimeoutLabel(180_000L))
+        assertEquals("5 min", ScreensaverPrefs.formatTimeoutLabel(300_000L))
+        assertEquals("30 min", ScreensaverPrefs.formatTimeoutLabel(1_800_000L))
+        assertTrue(ScreensaverPrefs.isMediaUsage(AudioAttributes.USAGE_MEDIA))
+        assertTrue(ScreensaverPrefs.isMediaUsage(AudioAttributes.USAGE_GAME))
+        assertFalse(ScreensaverPrefs.isMediaUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION))
     }
 
     @Test
