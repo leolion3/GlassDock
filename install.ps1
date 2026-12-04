@@ -150,6 +150,7 @@ try {
     & adb shell cmd package set-home-activity com.glassdock.launcher/.HomeActivity 2>$null | Out-Null
     & adb shell appops set com.glassdock.launcher SYSTEM_ALERT_WINDOW allow 2>$null | Out-Null
     & adb shell appops set com.glassdock.launcher REQUEST_INSTALL_PACKAGES allow 2>$null | Out-Null
+    & adb shell pm grant com.glassdock.launcher android.permission.READ_LOGS 2>$null | Out-Null
     & adb shell dumpsys deviceidle whitelist +com.glassdock.launcher 2>$null | Out-Null
     & adb shell am set-standby-bucket com.glassdock.launcher active 2>$null | Out-Null
 

@@ -178,6 +178,7 @@ echo "==> Configuring Glass Dock as default launcher & enabling in-app auto-upda
 adb shell cmd package set-home-activity com.glassdock.launcher/.HomeActivity >/dev/null 2>&1 || true
 adb shell appops set com.glassdock.launcher SYSTEM_ALERT_WINDOW allow >/dev/null 2>&1 || true
 adb shell appops set com.glassdock.launcher REQUEST_INSTALL_PACKAGES allow >/dev/null 2>&1 || true
+adb shell pm grant com.glassdock.launcher android.permission.READ_LOGS >/dev/null 2>&1 || true
 adb shell dumpsys deviceidle whitelist +com.glassdock.launcher >/dev/null 2>&1 || true
 adb shell am set-standby-bucket com.glassdock.launcher active >/dev/null 2>&1 || true
 

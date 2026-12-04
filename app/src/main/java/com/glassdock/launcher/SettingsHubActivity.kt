@@ -100,6 +100,7 @@ class SettingsHubActivity : Activity() {
     override fun onResume() {
         super.onResume()
         UpdateManager.addListener(updateListener)
+        HomeRedirectService.ensureVolumeMonitorStarted()
         refreshWeatherSubtitle()
         refreshWebhooksUi()
     }
@@ -677,7 +678,12 @@ class SettingsHubActivity : Activity() {
         })
 
         card.addView(TextView(this).apply {
-            text = "Press any button on your remote now to bind it to ${slot.title}.\n\nNote: On Fire OS over HDMI, Volume +/- and Mute are intercepted by Fire OS before Accessibility — use Rewind/FF, Channel +/-, or D-pad keys with Long Press instead."
+            val hasVolumeMonitor = FireOsVolumeKeyMonitor.hasReadLogsPermission(this@SettingsHubActivity)
+            text = if (hasVolumeMonitor) {
+                "Press any button on your remote now (including Volume +/- and Mute) to bind it to ${slot.title}."
+            } else {
+                "Press any button on your remote now to bind it to ${slot.title}.\n\nTip: Grant READ_LOGS via install.sh / ADB to also capture Fire TV Volume +/- keys over HDMI."
+            }
             textSize = 13.5f
             setTextColor(Color.parseColor("#CBD5E1"))
             setLineSpacing(dp(3).toFloat(), 1f)

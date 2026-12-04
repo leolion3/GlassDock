@@ -306,12 +306,12 @@ If a command returns a `SecurityException` or refuses to disable a protected pac
    ```bash
    adb install -r app-release.apk
    ```
-3. Grant Glass Dock permission to stay awake, draw over other apps, install in-app updates, and intercept the **Home**
-   button:
+3. Grant Glass Dock permission to stay awake, draw over other apps, install in-app updates, intercept Fire TV Volume +/- keys, and redirect the **Home** button:
    ```bash
    adb shell cmd package set-home-activity com.glassdock.launcher/.HomeActivity
    adb shell appops set com.glassdock.launcher SYSTEM_ALERT_WINDOW allow
    adb shell appops set com.glassdock.launcher REQUEST_INSTALL_PACKAGES allow
+   adb shell pm grant com.glassdock.launcher android.permission.READ_LOGS
    adb shell dumpsys deviceidle whitelist +com.glassdock.launcher
    adb shell am set-standby-bucket com.glassdock.launcher active
    adb shell settings put secure accessibility_enabled 1
@@ -337,8 +337,8 @@ Glass Dock's Accessibility Service can also intercept remote buttons and send no
    * Enter your Home Assistant webhook URL (e.g. `http://YOUR_HOMEASSISTANT_IP/api/webhook/firetv_vol_up`) and press **Done / Next**.
    * Click **Test** to send an immediate test `POST` request.
 
-!!! note "Fire OS Volume Keys over HDMI"
-    On Fire OS 8 with HDMI fixed-volume audio, Amazon's `FireTVKeyPolicyManager` intercepts the physical **Volume +/-** and **Mute** keys at the OS level before Android's Accessibility Service receives them. Bind **Rewind / Fast-Forward**, **Channel +/-**, or **D-pad Up / Down (Long Press)** instead.
+!!! note "Remapping Fire TV Volume +/- Keys"
+    On Fire OS 8 over HDMI, Amazon intercepts physical **Volume +/-** before Android's Accessibility Service receives them, while **Mute** passes through natively. Granting `android.permission.READ_LOGS` (done automatically by `install.sh` / `install.ps1` or via `adb shell pm grant com.glassdock.launcher android.permission.READ_LOGS`) enables Glass Dock's zero-polling Fire OS volume monitor so physical **Volume +**, **Volume -**, and **Mute** can all be bound directly—even while streaming video. (If your remote's volume keys are programmed in IR-only mode for a TV/soundbar, disable Equipment Control for volume in Fire TV Settings or bind Rewind/FF, Channel +/-, or D-pad Long Press instead.)
 
 !!! tip "Remote Shortcuts"
 

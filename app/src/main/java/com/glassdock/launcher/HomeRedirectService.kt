@@ -41,6 +41,8 @@ class HomeRedirectService : AccessibilityService() {
     @Volatile
     private var stockLauncherPackages: Set<String> = KNOWN_STOCK_LAUNCHERS
     private var capturedDownKeyCode: Int = KeyEvent.KEYCODE_UNKNOWN
+    private val lastNativeKeyEventMs = mutableMapOf<Int, Long>()
+    private var volumeKeyMonitor: FireOsVolumeKeyMonitor? = null
 
     private val verifyRedirect = Runnable {
         if (shouldVerifyRedirect()) {
@@ -50,12 +52,15 @@ class HomeRedirectService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        activeInstance = this
         stockLauncherPackages = resolveStockLauncherPackages()
         WebhookMappingStore.reload(this)
+        startVolumeKeyMonitorIfPermitted()
     }
 
     override fun onKeyEvent(event: KeyEvent?): Boolean {
         if (event == null) return false
+        lastNativeKeyEventMs[event.keyCode] = SystemClock.uptimeMillis()
 
         val captureListener = keyCaptureListener
         if (captureListener != null) {
@@ -158,9 +163,55 @@ class HomeRedirectService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        if (activeInstance === this) {
+            activeInstance = null
+        }
+        volumeKeyMonitor?.stop()
+        volumeKeyMonitor = null
         handler.removeCallbacks(verifyRedirect)
         keyInterceptor.reset()
         super.onDestroy()
+    }
+
+    private fun startVolumeKeyMonitorIfPermitted() {
+        if (volumeKeyMonitor == null) {
+            volumeKeyMonitor = FireOsVolumeKeyMonitor(this) { action, keyCode, repeatCount ->
+                handler.post {
+                    handleFallbackVolumeKey(action, keyCode, repeatCount)
+                }
+            }
+        }
+        volumeKeyMonitor?.startIfPermitted()
+    }
+
+    private fun handleFallbackVolumeKey(action: Int, keyCode: Int, repeatCount: Int) {
+        val lastNative = lastNativeKeyEventMs[keyCode] ?: 0L
+        if (SystemClock.uptimeMillis() - lastNative < NATIVE_KEY_DEDUP_WINDOW_MS) {
+            return
+        }
+
+        val captureListener = keyCaptureListener
+        if (captureListener != null) {
+            keyInterceptor.reset()
+            if (action == KeyEvent.ACTION_DOWN && repeatCount == 0) {
+                keyCaptureListener = null
+                captureListener(keyCode)
+            }
+            return
+        }
+
+        runCatching {
+            val mappings = WebhookMappingStore.activeMappingsForKey(this, keyCode)
+            if (mappings.isNotEmpty()) {
+                keyInterceptor.handleKeyEvent(
+                    action = action,
+                    keyCode = keyCode,
+                    repeatCount = repeatCount,
+                    isCanceled = false,
+                    mappings = mappings
+                )
+            }
+        }
     }
 
     private fun handleStockLauncherEvent(className: String) {
@@ -253,6 +304,7 @@ class HomeRedirectService : AccessibilityService() {
         private const val FIRST_VERIFY_DELAY_MS = 350L
         private const val SECOND_VERIFY_DELAY_MS = 850L
         private const val DEFAULT_PAUSE_MS = 3_000L
+        private const val NATIVE_KEY_DEDUP_WINDOW_MS = 150L
 
         private val KNOWN_STOCK_LAUNCHERS = setOf(
             "com.amazon.tv.launcher",
@@ -295,6 +347,13 @@ class HomeRedirectService : AccessibilityService() {
 
         @Volatile
         private var keyCaptureListener: ((Int) -> Unit)? = null
+
+        @Volatile
+        private var activeInstance: HomeRedirectService? = null
+
+        fun ensureVolumeMonitorStarted() {
+            activeInstance?.startVolumeKeyMonitorIfPermitted()
+        }
 
         internal fun isExcludedHomeCandidate(packageName: String, className: String): Boolean {
             if (className.contains("FallbackHome", ignoreCase = true)) return true

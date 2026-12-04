@@ -201,6 +201,30 @@ class KeyWebhookTest {
     }
 
     @Test
+    fun fireOsVolumeKeyMonitorParsesVolumeUpAndDownLinesOnly() {
+        assertEquals(
+            KeyEvent.ACTION_DOWN to KeyEvent.KEYCODE_VOLUME_UP,
+            FireOsVolumeKeyMonitor.parseVolumeKeyLine("Received Key name: VOLUME_UP, code: 24, action: 0")
+        )
+        assertEquals(
+            KeyEvent.ACTION_UP to KeyEvent.KEYCODE_VOLUME_UP,
+            FireOsVolumeKeyMonitor.parseVolumeKeyLine("Received Key name: VOLUME_UP, code: 24, action: 1")
+        )
+        assertEquals(
+            KeyEvent.ACTION_DOWN to KeyEvent.KEYCODE_VOLUME_DOWN,
+            FireOsVolumeKeyMonitor.parseVolumeKeyLine("Received Key name: VOLUME_DOWN, code: 25, action: 0")
+        )
+        assertEquals(
+            null,
+            FireOsVolumeKeyMonitor.parseVolumeKeyLine("Received Key name: VOLUME_MUTE, code: 164, action: 0")
+        )
+        assertEquals(
+            null,
+            FireOsVolumeKeyMonitor.parseVolumeKeyLine("Received Key name: FAST_FORWARD, code: 90, action: 0")
+        )
+    }
+
+    @Test
     fun webhookDispatcherSendsEmptyHttpPost() {
         var receivedMethod: String? = null
         var receivedBodyLength = -1
