@@ -1,0 +1,407 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="A lightweight, ad-free, dark-glass custom TV launcher for Fire TV Stick, Android TV, and Google TV.">
+      
+      
+        <meta name="author" content="Leonard Haddad">
+      
+      
+      
+      
+      
+        
+      
+      
+      <link rel="icon" href="/static/img/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+    
+    
+  
+    
+  
+  <title>GlassDock — Ad-Free Custom Launcher for Fire TV &amp; Android TV</title>
+
+    
+      <link rel="stylesheet" href="/assets/stylesheets/main.57a0d79d.min.css">
+      
+        
+        <link rel="stylesheet" href="/assets/stylesheets/palette.fb2fffe2.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Inter:300,300i,400,400i,700,700i%7CJetBrains+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Inter";--md-code-font:"JetBrains Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="/stylesheets/extra.css">
+    
+    <script>__md_scope=new URL("/",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  
+    
+  
+  
+  
+  
+
+  <!-- Search, Theme & Icons -->
+  <meta name="robots" content="index, follow, max-image-preview:large" />
+  <meta name="theme-color" content="#070e1a" />
+  <link rel="icon" type="image/svg+xml" href="/static/img/favicon.svg" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/static/img/apple-touch-icon.png" />
+
+  <!-- Open Graph (Reddit, Discord, LinkedIn, Facebook, Google) -->
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="GlassDock" />
+  <meta property="og:title" content="GlassDock — Ad-Free Custom Launcher for Fire TV &amp; Android TV" />
+  <meta property="og:description" content="A lightweight, ad-free, dark-glass custom TV launcher for Fire TV Stick, Android TV, and Google TV." />
+  <meta property="og:url" content="https://glassdock.dev/" />
+  <meta property="og:image" content="https://glassdock.dev/static/img/launcher.png" />
+  <meta property="og:image:type" content="image/png" />
+  <meta property="og:image:width" content="1920" />
+  <meta property="og:image:height" content="1080" />
+  <meta property="og:image:alt" content="Glass Dock custom launcher home screen on Fire TV" />
+
+  <!-- Twitter / X Card -->
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="GlassDock — Ad-Free Custom Launcher for Fire TV &amp; Android TV" />
+  <meta name="twitter:description" content="A lightweight, ad-free, dark-glass custom TV launcher for Fire TV Stick, Android TV, and Google TV." />
+  <meta name="twitter:image" content="https://glassdock.dev/static/img/launcher.png" />
+  <meta name="twitter:image:alt" content="Glass Dock custom launcher home screen on Fire TV" />
+
+  <!-- Structured Data (JSON-LD: WebSite + SoftwareApplication / SoftwareSourceCode) -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "WebSite",
+        "name": "GlassDock",
+        "alternateName": "Glass Dock",
+        "url": "https://glassdock.dev/",
+        "description": "A lightweight, ad-free, dark-glass custom TV launcher for Fire TV Stick, Android TV, and Google TV."
+      },
+      {
+        "@type": ["SoftwareApplication", "SoftwareSourceCode"],
+        "name": "GlassDock",
+        "alternateName": "Glass Dock",
+        "softwareVersion": "1.3",
+        "isAccessibleForFree": true,
+        "license": "https://github.com/leolion3/GlassDock/blob/main/LICENSE",
+        "applicationCategory": "UtilitiesApplication",
+        "operatingSystem": "Fire OS, Android TV, Google TV",
+        "url": "https://glassdock.dev/",
+        "downloadUrl": "https://github.com/leolion3/GlassDock/releases/latest/download/app-release.apk",
+        "codeRepository": "https://github.com/leolion3/GlassDock",
+        "image": "https://glassdock.dev/static/img/launcher.png",
+        "screenshot": [
+          "https://glassdock.dev/static/img/launcher.png",
+          "https://glassdock.dev/static/img/allapps.png",
+          "https://glassdock.dev/static/img/settings.png",
+          "https://glassdock.dev/static/img/screensaver.png"
+        ],
+        "description": "A lightweight, ad-free, dark-glass custom TV launcher for Fire TV Stick, Android TV, and Google TV.",
+        "author": {
+          "@type": "Person",
+          "name": "Leonard Haddad",
+          "url": "https://leonardhaddad.com",
+          "sameAs": [
+            "https://leonardhaddad.com",
+            "https://github.com/leolion3",
+            "https://www.linkedin.com/in/leonard-haddad/"
+          ]
+        },
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "USD"
+        }
+      }
+    ]
+  }
+  </script>
+
+  </head>
+  
+  
+    
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="slate" data-md-color-primary="custom" data-md-color-accent="light-blue">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="/." title="GlassDock" class="md-header__button md-logo" aria-label="GlassDock" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            GlassDock
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+    
+    
+    
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/leolion3/GlassDock" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    GlassDock
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+  
+
+<nav class="md-nav md-nav--primary md-nav--integrated" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="/." title="GlassDock" class="md-nav__button md-logo" aria-label="GlassDock" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    GlassDock
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/leolion3/GlassDock" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    GlassDock
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="/." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Glass Dock for Fire TV
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+  <h1>404 - Not found</h1>
+
+              </article>
+            </div>
+          
+          
+  <script>var tabs=__md_get("__tabs");if(Array.isArray(tabs))e:for(var set of document.querySelectorAll(".tabbed-set")){var labels=set.querySelector(".tabbed-labels");for(var tab of tabs)for(var label of labels.getElementsByTagName("label"))if(label.innerText.trim()===tab){var input=document.getElementById(label.htmlFor);input.checked=!0;continue e}}</script>
+
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  <div class="u-footer">
+    <div class="u-footer-grid md-grid">
+      <div class="u-footer-brand">
+        <div class="u-footer-logo">
+          <span class="u-footer-mark" aria-hidden="true"></span>
+          <strong>GlassDock</strong>
+        </div>
+        <p>A lightweight, ad-free, dark-glass custom TV launcher for Fire TV Stick, Android TV, and Google TV — maintained by Leonard Haddad.</p>
+        <div class="u-footer-socials">
+          <a href="https://github.com/leolion3" target="_blank" rel="noopener" aria-label="GitHub" title="GitHub">
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5A11.5 11.5 0 0 0 .5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.56v-2.17c-3.2.7-3.88-1.36-3.88-1.36-.52-1.33-1.28-1.68-1.28-1.68-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.18-3.09-.12-.29-.51-1.46.11-3.04 0 0 .97-.31 3.17 1.18a11.02 11.02 0 0 1 5.76 0c2.2-1.49 3.16-1.18 3.16-1.18.63 1.58.24 2.75.12 3.04.74.81 1.18 1.83 1.18 3.09 0 4.41-2.69 5.38-5.26 5.67.42.36.79 1.07.79 2.15v3.19c0 .31.21.68.8.56A11.5 11.5 0 0 0 23.5 12 11.5 11.5 0 0 0 12 .5Z"></path></svg>
+          </a>
+          <a href="https://www.linkedin.com/in/leonard-haddad/" target="_blank" rel="noopener" aria-label="LinkedIn" title="LinkedIn">
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M19 3A2 2 0 0 1 21 5V19A2 2 0 0 1 19 21H5A2 2 0 0 1 3 19V5A2 2 0 0 1 5 3H19M8.34 17V10.67H6.24V17H8.34M7.29 9.81A1.22 1.22 0 1 0 7.29 7.37A1.22 1.22 0 0 0 7.29 9.81M17.76 17V13.53C17.76 11.67 16.77 10.5 15.17 10.5C13.97 10.5 13.43 11.16 13.13 11.62V10.67H11.03C11.06 11.27 11.03 17 11.03 17H13.13V13.46C13.13 13.27 13.14 13.08 13.2 12.95C13.35 12.57 13.7 12.18 14.28 12.18C15.05 12.18 15.66 12.76 15.66 13.62V17H17.76Z"></path></svg>
+          </a>
+          <a href="mailto:sales@isratech.software" aria-label="Email" title="sales@isratech.software">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="20" height="16" x="2" y="4" rx="2"></rect><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"></path></svg>
+          </a>
+          <a href="https://www.instagram.com/xleolion3" target="_blank" rel="noopener" aria-label="Instagram" title="Instagram">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="20" height="20" x="2" y="2" rx="5" ry="5"></rect><path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z"></path><line x1="17.5" x2="17.51" y1="6.5" y2="6.5"></line></svg>
+          </a>
+        </div>
+      </div>
+
+      <div class="u-footer-col">
+        <h4>Start Here</h4>
+        <ul>
+          <li><a href="/.#quick-install-automated-script">Quick Install Script</a></li>
+          <li><a href="/.#step-1-enable-developer-mode-on-fire-tv">Enable Developer Mode</a></li>
+          <li><a href="/.#step-3-block-amazon-auto-updates-telemetry">Block Updates &amp; Telemetry</a></li>
+          <li><a href="/.#step-4-debloat-optimize-speed-up-fire-tv-optional">Debloat &amp; Optimize</a></li>
+        </ul>
+      </div>
+
+      <div class="u-footer-col">
+        <h4>Features &amp; Help</h4>
+        <ul>
+          <li><a href="https://github.com/leolion3/GlassDock/releases" target="_blank" rel="noopener">GitHub Releases (APK) ↗</a></li>
+          <li><a href="/.#in-app-auto-updates">In-App Auto-Updates</a></li>
+          <li><a href="/.#home-assistant-remote-webhooks">Home Assistant Webhooks</a></li>
+          <li><a href="/.#step-6-final-cleanup-troubleshooting">Troubleshooting &amp; Revert</a></li>
+        </ul>
+      </div>
+
+      <div class="u-footer-col">
+        <h4>Ecosystem</h4>
+        <ul>
+          <li><a href="https://leonardhaddad.com" target="_blank" rel="noopener">Portfolio (Personal) ↗</a></li>
+          <li><a href="https://isratech.software" target="_blank" rel="noopener">IsraTech (Business) ↗</a></li>
+          <li><a href="https://www.buymeacoffee.com/leolion" target="_blank" rel="noopener">Buy Me a Coffee ↗</a></li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="u-footer-bottom md-grid">
+      <span>© Leonard Haddad · GlassDock for Fire TV · <a href="mailto:sales@isratech.software">sales@isratech.software</a></span>
+      <span><a href="https://github.com/leolion3/GlassDock" target="_blank" rel="noopener">Open Source on GitHub</a> · <a href="https://github.com/leolion3/GlassDock/issues" target="_blank" rel="noopener">Report an Issue</a></span>
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "/", "features": ["content.code.copy", "content.tabs.link", "navigation.instant", "navigation.tracking", "navigation.top", "toc.integrate", "toc.follow"], "search": "/assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+    
+    
+      <script src="/assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+        <script src="/javascripts/lightbox.js"></script>
+      
+    
+  </body>
+</html>
