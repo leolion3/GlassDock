@@ -10,6 +10,7 @@ plugins: []
 theme:
   name: material
   custom_dir: overrides
+  favicon: static/img/favicon.png
   palette:
     scheme: slate
     primary: custom
