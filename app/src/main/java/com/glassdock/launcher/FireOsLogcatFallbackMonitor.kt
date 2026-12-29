@@ -22,7 +22,8 @@ class FireOsLogcatFallbackMonitor(
     private val context: Context,
     private val onActivityEvent: (ActivityEvent) -> Unit,
     private val onKeyLogEvent: (KeyLogEvent) -> Unit,
-    private val onHomeButtonLogEvent: () -> Unit = {}
+    private val onHomeButtonLogEvent: () -> Unit = {},
+    private val onHomeLongPressLogEvent: () -> Unit = {}
 ) {
 
     data class ActivityEvent(
@@ -135,6 +136,10 @@ class FireOsLogcatFallbackMonitor(
                 process.inputStream.bufferedReader().use { reader ->
                     while (running.get()) {
                         val line = reader.readLine() ?: break
+                        if (isHomeLongPressLine(line)) {
+                            onHomeLongPressLogEvent()
+                            continue
+                        }
                         if (isHomeButtonPressLine(line)) {
                             onHomeButtonLogEvent()
                             continue
@@ -272,10 +277,14 @@ class FireOsLogcatFallbackMonitor(
         private const val TAG = "GlassDockLogcatMon"
         private const val RESTART_BACKOFF_MS = 2_000L
         private const val KEY_LOG_REGEX_FILTER =
-            "Received keyCode:|Received Key name:|getCustomHomeReceiver|HOME_PRESSED received|processHomeButtonPress"
+            "Received keyCode:|Received Key name:|getCustomHomeReceiver|HOME_PRESSED received|processHomeButtonPress|Undefined home long press|HOME long press"
 
         private val HOME_PRESS_LOG_REGEX = Regex(
             """getCustomHomeReceiver|HOME_PRESSED received|processHomeButtonPress"""
+        )
+
+        private val HOME_LONG_PRESS_LOG_REGEX = Regex(
+            """Undefined home long press|HOME long press"""
         )
 
         // Matches: I/am_focused_activity: [0,com.amazon.tv.launcher/.ui.HomeActivity_vNext,bringingFoundTaskToFront]
@@ -340,6 +349,10 @@ class FireOsLogcatFallbackMonitor(
 
         internal fun isHomeButtonPressLine(line: String): Boolean {
             return HOME_PRESS_LOG_REGEX.containsMatchIn(line)
+        }
+
+        internal fun isHomeLongPressLine(line: String): Boolean {
+            return HOME_LONG_PRESS_LOG_REGEX.containsMatchIn(line)
         }
 
         internal fun parseKeyLogLine(line: String): KeyLogEvent? {

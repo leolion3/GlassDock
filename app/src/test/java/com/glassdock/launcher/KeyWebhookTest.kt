@@ -298,6 +298,21 @@ class KeyWebhookTest {
                 "I/OZ-DCS:KeyPressReceiver: Received keyCode: KEYCODE_MENU"
             )
         )
+        assertTrue(
+            FireOsLogcatFallbackMonitor.isHomeLongPressLine(
+                "W/WindowManager: Undefined home long press behavior: 3"
+            )
+        )
+        assertTrue(
+            FireOsLogcatFallbackMonitor.isHomeLongPressLine(
+                "D/FireTVKeyPolicyManager: Broadcasting the HOME long press for non child profile"
+            )
+        )
+        assertFalse(
+            FireOsLogcatFallbackMonitor.isHomeLongPressLine(
+                "I/OZ-DCS:HomePressReceiver: DCS amazon.intent.action.HOME_PRESSED received"
+            )
+        )
     }
 
     @Test

@@ -1,6 +1,6 @@
 # Glass Dock for Fire TV
 
-!!! info "Version 1.4.0 adds automatic Fire OS 6 & 7 support (boot auto-launch and a zero-polling logcat fallback for Home, Settings, Menu, and webhook keys when Amazon blocks third-party accessibility services) while keeping Fire OS 8 / Android TV uninterrupted. Version 1.3 added remote button webhooks and screensaver timeouts. Auto-updates are enabled since v1.2."
+!!! info "Version 1.4.0 adds automatic Fire OS 6 & 7 support (boot auto-launch, instant Hold-Home shortcut, branded transition splash, All Fire TV Settings fallback, and a zero-polling logcat listener when Amazon blocks third-party accessibility services) plus a 3-state Settings Button toggle for apps like Plex—while keeping Fire OS 8 / Android TV uninterrupted. Auto-updates are enabled since v1.2."
 
 A lightweight, ad-free, dark-glass custom launcher for Amazon Fire TV Sticks—complete with a
 built-in Settings Hub, automatic app categorization, and a rotating 1080p landscape screensaver powered by Bing.
@@ -326,11 +326,11 @@ If a command returns a `SecurityException` or refuses to disable a protected pac
 !!! info "Fire OS 6 & 7 Automatic Fallback (3-Tier Home Handling)"
     On Fire OS 6 (e.g. Fire TV Stick 4K 1st Gen) and patched Fire OS 7 builds, Amazon blocks third-party Accessibility Services at the framework level (`AmazonA11yAuthorizerCallback`) and resets `accessibility_enabled` to `0` on reboot. When Glass Dock detects that `HomeRedirectService` is blocked, it automatically activates its zero-polling `LogcatRedirectService` (powered by `READ_LOGS`) and early boot receiver (`LOCKED_BOOT_COMPLETED`)—while remaining completely inactive on Fire OS 8 / Android TV where Accessibility Services bind normally:
 
-    1. **Tier 1 — Instant Home Key (~100 ms, optional):** Open **Settings Hub → Instant Home Key** *(shown only on Fire OS 6/7 fallback mode)* to bind any spare button (or **Long Press** on a media key like Rewind/FF) to jump directly to Glass Dock Home with zero delay (non-Home keys bypass Android's 5-second `stopAppSwitches()` timer).
-    2. **Tier 2 — Instant Dark-Glass Cover Overlay (< 20 ms):** Pressing the physical **Home** button immediately displays a lightweight full-screen Glass Dock cover overlay (using `SYSTEM_ALERT_WINDOW`) so Amazon's stock UI never flashes during Android's 5-second post-Home cooldown.
+    1. **Tier 1 — Hold Home (~0.8 s) or Instant Home Key (~70–100 ms, zero 5 s delay):** **Holding the Home button** on Fire OS 6/7 bypasses Android's 5-second `stopAppSwitches()` lock automatically and jumps straight to Glass Dock Home in ~70 ms with zero configuration (while **Settings `⚙`** and **Menu `☰`** still open Settings Hub). Optionally, open **Settings Hub → Instant Home Key** *(shown only on Fire OS 6/7 fallback mode)* to bind any spare button for single-tap instant Home.
+    2. **Tier 2 — Instant Branded Splash Overlay (< 20 ms):** Short-tapping the physical **Home** button immediately displays a pre-warmed full-screen Glass Dock splash overlay (using `SYSTEM_ALERT_WINDOW`) so Amazon's stock UI never flashes during Android's 5-second post-Home cooldown.
     3. **Tier 3 — Automatic Post-Cooldown Redirect:** As soon as Android's 5-second `stopAppSwitches()` window clears (or immediately if overlays aren't granted), Glass Dock brings `HomeActivity` to the foreground and dismisses the cover seamlessly.
 
-    *Note:* **Boot**, **Settings**, and **Menu** always launch immediately on Fire OS 6/7. Running `am start -n com.glassdock.launcher/.HomeActivity` once after installation (handled automatically by `install.sh` / `install.ps1`) ensures Android removes the app from its initial stopped state and delivers boot broadcasts on restart.
+    *Note:* **Boot**, **Hold Home**, **Settings**, and **Menu** always launch immediately on Fire OS 6/7. Running `am start -n com.glassdock.launcher/.HomeActivity` once after installation (handled automatically by `install.sh` / `install.ps1`) ensures Android removes the app from its initial stopped state and delivers boot broadcasts on restart. On Fire OS 6 where Amazon locks Display & Sounds, Preferences, Accessibility, and Account behind its launcher-only permission, **Settings Hub** automatically shows an **All Fire TV Settings** tile that temporarily pauses redirection so you can access them cleanly (pressing **Home** returns straight to Glass Dock).
 
 ### In-App Auto-Updates
 
@@ -354,7 +354,8 @@ Glass Dock's Accessibility Service can also intercept remote buttons and send no
     On Fire OS 8 over HDMI, Amazon intercepts physical **Volume +/-** before Android's Accessibility Service receives them, while **Mute** passes through natively. Granting `android.permission.READ_LOGS` (done automatically by `install.sh` / `install.ps1` or via `adb shell pm grant com.glassdock.launcher android.permission.READ_LOGS`) enables Glass Dock's zero-polling Fire OS volume monitor so physical **Volume +**, **Volume -**, and **Mute** can all be bound directly—even while streaming video. (If your remote's volume keys are programmed in IR-only mode for a TV/soundbar, disable Equipment Control for volume in Fire TV Settings or bind Rewind/FF, Channel +/-, or D-pad Long Press instead.)
 
 !!! tip "Remote Shortcuts & Settings Button Mode"
-    * **Settings (`⚙`) / Menu (`☰`) button:** Opens the Glass Dock **Settings Hub** from anywhere by default. If apps like **Plex**, **Kodi**, or **SmartTube** use the Menu button for in-app options, open **Settings Hub → Settings Button** to cycle between:
+    * **Hold Home (~0.8 s) *(Fire OS 6 & 7)*:** Jumps straight to Glass Dock Home in **~70 ms** with zero 5-second delay, zero Amazon launcher flash, and no extra buttons to bind (short-tapping Home still works via the branded splash transition).
+    * **Settings (`⚙`) / Menu (`☰`) button:** Opens the Glass Dock **Settings Hub** from anywhere by default (inside **All Apps**, pressing **Menu `☰`** pins/unpins apps instead of opening Settings). If apps like **Plex**, **Kodi**, or **SmartTube** use the Menu button for in-app options, open **Settings Hub → Settings Button** to cycle between:
         1. **Global: Settings & Menu** *(default)*
         2. **Settings key only (pass Menu)** *(keeps `⚙` global, passes `☰` straight through to apps)*
         3. **Glass Dock only (pass to apps)** *(passes both keys to other apps while still working on the Glass Dock Home screen)*

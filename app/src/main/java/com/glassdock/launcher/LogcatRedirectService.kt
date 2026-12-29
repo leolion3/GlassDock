@@ -115,6 +115,7 @@ class LogcatRedirectService : Service() {
     private var lastFocusedPackage: String? = null
     private var lastFocusedClass: String? = null
     private var lastHomeRedirectAtMs: Long = 0L
+    private var lastHomeLongPressAtMs: Long = 0L
     private var lastSettingsRedirectAtMs: Long = 0L
     private var lastActivityUptimeMs: Long = SystemClock.uptimeMillis()
 
@@ -253,6 +254,9 @@ class LogcatRedirectService : Service() {
                 },
                 onHomeButtonLogEvent = {
                     handler.post { handleEarlyHomePress() }
+                },
+                onHomeLongPressLogEvent = {
+                    handler.post { handleHomeLongPress() }
                 }
             )
         }
@@ -293,7 +297,13 @@ class LogcatRedirectService : Service() {
         }
 
         if (HomeRedirectService.isSettingsHudActivity(pkg, cls)) {
-            dismissCoverOverlay()
+            dismissCoverOverlay(immediate = true)
+            if (isRecentHomeLongPress()) {
+                overlayActive.set(false)
+                handler.removeCallbacks(verifyHomeRedirect)
+                HomeRedirectService.launchGlassDock(this)
+                return
+            }
             if (SettingsShortcutPrefs.shouldInterceptSettingsHud(this)) {
                 overlayActive.set(false)
                 handler.removeCallbacks(verifyHomeRedirect)
@@ -400,6 +410,27 @@ class LogcatRedirectService : Service() {
                 mappings = emptyList()
             )
         }
+    }
+
+    private fun handleHomeLongPress() {
+        if (HomeRedirectService.isAccessibilityActive(this)) {
+            stopSelf()
+            return
+        }
+        noteUserActivity()
+        lastHomeLongPressAtMs = SystemClock.uptimeMillis()
+        HomeRedirectService.clearTemporaryPause()
+        overlayActive.set(false)
+        handler.removeCallbacks(verifyHomeRedirect)
+        dismissCoverOverlay(immediate = true)
+        // Long-pressing Home on Fire OS 6/7 launches HudActivity without triggering
+        // Android's 5-second stopAppSwitches() cooldown, so HomeActivity opens in ~70 ms.
+        HomeRedirectService.launchGlassDock(this)
+    }
+
+    private fun isRecentHomeLongPress(): Boolean {
+        val elapsed = SystemClock.uptimeMillis() - lastHomeLongPressAtMs
+        return lastHomeLongPressAtMs > 0L && elapsed in 0L..HOME_LONG_PRESS_HUD_WINDOW_MS
     }
 
     private fun handleEarlyHomePress() {
@@ -842,6 +873,7 @@ class LogcatRedirectService : Service() {
         // Android's PhoneWindowManager calls stopAppSwitches() for 5,000 ms after KEYCODE_HOME,
         // deferring background startActivity() calls on Fire OS 6/7 until the window expires.
         private const val POST_APP_SWITCH_COOLDOWN_DELAY_MS = 5_150L
+        private const val HOME_LONG_PRESS_HUD_WINDOW_MS = 1_200L
         private const val OVERLAY_MAX_DURATION_MS = 7_000L
         private const val OWN_ACTIVITY_COVER_FALLBACK_MS = 1_200L
         private const val COVER_FADE_OUT_MS = 220L
