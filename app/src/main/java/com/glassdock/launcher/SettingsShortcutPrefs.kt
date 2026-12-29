@@ -66,14 +66,25 @@ object SettingsShortcutPrefs {
     }
 
     fun shouldInterceptGlobalKey(context: Context, keyCode: Int): Boolean {
-        return shouldInterceptGlobalKey(getMode(context), keyCode)
+        return shouldInterceptGlobalKey(
+            mode = getMode(context),
+            keyCode = keyCode,
+            isAllAppsVisible = AllAppsActivity.isRunning
+        )
     }
 
     fun shouldInterceptSettingsHud(context: Context): Boolean {
         return shouldInterceptSettingsHud(getMode(context))
     }
 
-    internal fun shouldInterceptGlobalKey(mode: Mode, keyCode: Int): Boolean {
+    internal fun shouldInterceptGlobalKey(
+        mode: Mode,
+        keyCode: Int,
+        isAllAppsVisible: Boolean = false
+    ): Boolean {
+        if (isAllAppsVisible && keyCode == KeyEvent.KEYCODE_MENU) {
+            return false
+        }
         return when (mode) {
             Mode.GLOBAL_ALL -> keyCode == KeyEvent.KEYCODE_MENU || keyCode == KeyEvent.KEYCODE_SETTINGS
             Mode.SETTINGS_KEY_ONLY -> keyCode == KeyEvent.KEYCODE_SETTINGS

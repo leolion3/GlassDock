@@ -390,6 +390,8 @@ class KeyWebhookTest {
         assertEquals(launcherOnly, SettingsShortcutPrefs.Mode.fromStorageValue("launcher_only"))
 
         assertTrue(SettingsShortcutPrefs.shouldInterceptGlobalKey(global, KeyEvent.KEYCODE_MENU))
+        assertFalse(SettingsShortcutPrefs.shouldInterceptGlobalKey(global, KeyEvent.KEYCODE_MENU, isAllAppsVisible = true))
+        assertTrue(SettingsShortcutPrefs.shouldInterceptGlobalKey(global, KeyEvent.KEYCODE_SETTINGS, isAllAppsVisible = true))
         assertTrue(SettingsShortcutPrefs.shouldInterceptGlobalKey(global, KeyEvent.KEYCODE_SETTINGS))
         assertTrue(SettingsShortcutPrefs.shouldInterceptSettingsHud(global))
 

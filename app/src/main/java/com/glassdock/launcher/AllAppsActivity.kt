@@ -37,10 +37,17 @@ class AllAppsActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        isRunning = true
         loadAppsAsync()
     }
 
+    override fun onPause() {
+        isRunning = false
+        super.onPause()
+    }
+
     override fun onDestroy() {
+        isRunning = false
         catalogExecutor.shutdownNow()
         super.onDestroy()
     }
@@ -294,4 +301,9 @@ class AllAppsActivity : Activity() {
                 text = if (extendedVisible) "Hide other apps  ▴" else "Show other apps ($count)  ▾"
             }
         }
+
+    companion object {
+        @Volatile
+        var isRunning: Boolean = false
+    }
 }
