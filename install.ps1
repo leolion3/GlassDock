@@ -147,9 +147,19 @@ try {
     }
 
     Write-Host "==> Configuring Glass Dock as default launcher & enabling in-app auto-updates..."
+    $sdkRaw = (& adb shell getprop ro.build.version.sdk 2>$null)
+    if ($null -ne $sdkRaw) { $sdkRaw = $sdkRaw.Trim() }
+    $sdkInt = 0
+    [void][int]::TryParse($sdkRaw, [ref]$sdkInt)
+
     & adb shell cmd package set-home-activity com.glassdock.launcher/.HomeActivity 2>$null | Out-Null
     & adb shell appops set com.glassdock.launcher SYSTEM_ALERT_WINDOW allow 2>$null | Out-Null
-    & adb shell appops set com.glassdock.launcher REQUEST_INSTALL_PACKAGES allow 2>$null | Out-Null
+    if ($sdkInt -gt 0 -and $sdkInt -lt 26) {
+        # Fire OS 6 (Android 7.1, API 25) uses install_non_market_apps instead of REQUEST_INSTALL_PACKAGES
+        & adb shell settings put secure install_non_market_apps 1 2>$null | Out-Null
+    } else {
+        & adb shell appops set com.glassdock.launcher REQUEST_INSTALL_PACKAGES allow 2>$null | Out-Null
+    }
     & adb shell pm grant com.glassdock.launcher android.permission.READ_LOGS 2>$null | Out-Null
     & adb shell dumpsys deviceidle whitelist +com.glassdock.launcher 2>$null | Out-Null
     & adb shell am set-standby-bucket com.glassdock.launcher active 2>$null | Out-Null
@@ -165,11 +175,26 @@ try {
         $newServices = "$existingServices`:$ServiceComponent"
     }
 
-    & adb shell settings put secure accessibility_enabled 1
-    & adb shell settings put secure enabled_accessibility_services $newServices
+    & adb shell settings put secure accessibility_enabled 1 2>$null | Out-Null
+    & adb shell settings put secure enabled_accessibility_services $newServices 2>$null | Out-Null
+
+    # Launch Glass Dock once so it leaves Android's stopped state (required for BOOT_COMPLETED
+    # and fallback logcat monitoring on Fire OS 6/7 where third-party accessibility is blocked).
+    & adb shell am start -n com.glassdock.launcher/.HomeActivity 2>$null | Out-Null
+    Start-Sleep -Seconds 2
+
+    $a11yDump = (& adb shell dumpsys accessibility 2>$null) -join "`n"
+    $svcDump = (& adb shell dumpsys activity services com.glassdock.launcher 2>$null) -join "`n"
+    if ($a11yDump -match "HomeRedirectService") {
+        Write-Host "==> Active mode: Accessibility listener (HomeRedirectService)"
+    } elseif ($svcDump -match "LogcatRedirectService") {
+        Write-Host "==> Active mode: Fire OS 6/7 fallback listener (LogcatRedirectService + boot auto-launch)"
+    } else {
+        Write-Host "==> Note: Verify READ_LOGS or Accessibility permissions if Home/Settings redirect does not trigger."
+    }
 
     if ($UpdateOnly) {
-        Write-Host "==> Done! Glass Dock has been updated (HomeRedirectService enabled)."
+        Write-Host "==> Done! Glass Dock has been updated."
         return
     }
 

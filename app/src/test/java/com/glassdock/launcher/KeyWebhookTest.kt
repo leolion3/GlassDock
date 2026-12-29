@@ -199,6 +199,145 @@ class KeyWebhookTest {
         assertTrue(HomeRedirectService.isGlobalSettingsShortcutKey(KeyEvent.KEYCODE_SETTINGS))
         assertFalse(HomeRedirectService.isGlobalSettingsShortcutKey(KeyEvent.KEYCODE_HOME))
         assertFalse(HomeRedirectService.isGlobalSettingsShortcutKey(KeyEvent.KEYCODE_DPAD_CENTER))
+        assertTrue(
+            HomeRedirectService.isSettingsHudActivity(
+                "com.amazon.tv.settings.v2",
+                "com.amazon.tv.settings.v2.hud.HudActivity"
+            )
+        )
+        assertFalse(
+            HomeRedirectService.isSettingsHudActivity(
+                "com.amazon.tv.settings.v2",
+                "com.amazon.tv.settings.v2.tv.device.DeviceActivity"
+            )
+        )
+        assertTrue(
+            HomeRedirectService.isSettingsHudActivity(
+                "com.amazon.tv.quicksettings",
+                "com.amazon.tv.quicksettings.QuickSettingsActivity"
+            )
+        )
+    }
+
+    @Test
+    fun fireOsLogcatFallbackParsesActivityEventsAcrossFireOsVersions() {
+        val focused = FireOsLogcatFallbackMonitor.parseActivityEventLine(
+            "I/am_focused_activity: [0,com.amazon.tv.launcher/.ui.HomeActivity_vNext,bringingFoundTaskToFront]"
+        )
+        assertEquals(
+            FireOsLogcatFallbackMonitor.ActivityEvent(
+                tag = "am_focused_activity",
+                packageName = "com.amazon.tv.launcher",
+                className = "com.amazon.tv.launcher.ui.HomeActivity_vNext"
+            ),
+            focused
+        )
+
+        val newIntent = FireOsLogcatFallbackMonitor.parseActivityEventLine(
+            "I/am_new_intent: [0,62727064,252,com.amazon.tv.launcher/.ui.HomeActivity_vNext,android.intent.action.MAIN,NULL,NULL,270532608]"
+        )
+        assertEquals("com.amazon.tv.launcher", newIntent?.packageName)
+        assertEquals("com.amazon.tv.launcher.ui.HomeActivity_vNext", newIntent?.className)
+
+        val hud = FireOsLogcatFallbackMonitor.parseActivityEventLine(
+            "I/am_focused_activity: [0,com.amazon.tv.settings.v2/.hud.HudActivity,startedActivity]"
+        )
+        assertEquals("com.amazon.tv.settings.v2", hud?.packageName)
+        assertEquals("com.amazon.tv.settings.v2.hud.HudActivity", hud?.className)
+
+        val wmResumed = FireOsLogcatFallbackMonitor.parseActivityEventLine(
+            "I/wm_resumed_activity: [0,55718813,com.amazon.firehomestarter/com.amazon.firehomestarter.HomeStarterActivity]"
+        )
+        assertEquals("com.amazon.firehomestarter", wmResumed?.packageName)
+        assertEquals("com.amazon.firehomestarter.HomeStarterActivity", wmResumed?.className)
+
+        assertEquals(
+            null,
+            FireOsLogcatFallbackMonitor.parseActivityEventLine("I/am_pss  : [10258,10118,com.amazon.tv.launcher,100,200,300]")
+        )
+    }
+
+    @Test
+    fun fireOsLogcatFallbackParsesKeyLogLines() {
+        assertEquals(
+            FireOsLogcatFallbackMonitor.KeyLogEvent(KeyEvent.KEYCODE_MENU, null),
+            FireOsLogcatFallbackMonitor.parseKeyLogLine("I/OZ-DCS:KeyPressReceiver: Received keyCode: KEYCODE_MENU")
+        )
+        assertEquals(
+            FireOsLogcatFallbackMonitor.KeyLogEvent(KeyEvent.KEYCODE_VOLUME_UP, null),
+            FireOsLogcatFallbackMonitor.parseKeyLogLine("I/OZ-DCS:KeyPressReceiver: Received keyCode: KEYCODE_VOLUME_UP")
+        )
+        assertEquals(
+            FireOsLogcatFallbackMonitor.KeyLogEvent(KeyEvent.KEYCODE_VOLUME_MUTE, null),
+            FireOsLogcatFallbackMonitor.parseKeyLogLine("I/OZ-DCS:KeyPressReceiver: Received keyCode: KEYCODE_VOLUME_MUTE")
+        )
+        assertEquals(
+            FireOsLogcatFallbackMonitor.KeyLogEvent(KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.ACTION_DOWN),
+            FireOsLogcatFallbackMonitor.parseKeyLogLine("I/com_amazon_devicecont..: Received Key name: VOLUME_DOWN, code: 25, action: 0")
+        )
+        assertEquals(
+            FireOsLogcatFallbackMonitor.KeyLogEvent(KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.ACTION_UP),
+            FireOsLogcatFallbackMonitor.parseKeyLogLine("I/com_amazon_devicecont..: Received Key name: VOLUME_DOWN, code: 25, action: 1")
+        )
+        assertEquals(
+            null,
+            FireOsLogcatFallbackMonitor.parseKeyLogLine("I/FireTVKeyPolicyManager: Dynamic key mapping has been enabled")
+        )
+    }
+
+    @Test
+    fun keyPressSynthesizerDistinguishesShortTapLongHoldAndAutoRelease() {
+        val scheduler = FakeScheduler()
+        var nowMs = 1_000L
+        val emitted = mutableListOf<Triple<Int, Int, Int>>()
+        val synth = FireOsLogcatFallbackMonitor.KeyPressSynthesizer(
+            scheduler = scheduler,
+            nowProvider = { nowMs },
+            onKeyEvent = { action, keyCode, repeat -> emitted.add(Triple(action, keyCode, repeat)) }
+        )
+
+        // Short tap: DOWN at t=1000, UP at t=1090
+        synth.onRawKeyEvent(FireOsLogcatFallbackMonitor.KeyLogEvent(KeyEvent.KEYCODE_MENU, null))
+        nowMs = 1_090L
+        synth.onRawKeyEvent(FireOsLogcatFallbackMonitor.KeyLogEvent(KeyEvent.KEYCODE_MENU, null))
+        assertEquals(
+            listOf(
+                Triple(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MENU, 0),
+                Triple(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MENU, 0)
+            ),
+            emitted
+        )
+
+        // Long hold: DOWN at t=2000, repeat at t=2450, then quiet release timeout
+        emitted.clear()
+        nowMs = 2_000L
+        synth.onRawKeyEvent(FireOsLogcatFallbackMonitor.KeyLogEvent(KeyEvent.KEYCODE_VOLUME_UP, null))
+        nowMs = 2_450L
+        synth.onRawKeyEvent(FireOsLogcatFallbackMonitor.KeyLogEvent(KeyEvent.KEYCODE_VOLUME_UP, null))
+        assertEquals(
+            listOf(
+                Triple(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_VOLUME_UP, 0),
+                Triple(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_VOLUME_UP, 1)
+            ),
+            emitted
+        )
+        scheduler.runPending()
+        assertEquals(
+            Triple(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_VOLUME_UP, 0),
+            emitted.last()
+        )
+
+        // Explicit action events pass straight through
+        emitted.clear()
+        synth.onRawKeyEvent(FireOsLogcatFallbackMonitor.KeyLogEvent(KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.ACTION_DOWN))
+        synth.onRawKeyEvent(FireOsLogcatFallbackMonitor.KeyLogEvent(KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.ACTION_UP))
+        assertEquals(
+            listOf(
+                Triple(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_VOLUME_DOWN, 0),
+                Triple(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_VOLUME_DOWN, 0)
+            ),
+            emitted
+        )
     }
 
     @Test
@@ -235,6 +374,32 @@ class KeyWebhookTest {
         assertTrue(ScreensaverPrefs.isMediaUsage(AudioAttributes.USAGE_MEDIA))
         assertTrue(ScreensaverPrefs.isMediaUsage(AudioAttributes.USAGE_GAME))
         assertFalse(ScreensaverPrefs.isMediaUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION))
+    }
+
+    @Test
+    fun settingsShortcutModesControlGlobalKeyAndHudInterception() {
+        val global = SettingsShortcutPrefs.Mode.GLOBAL_ALL
+        val settingsOnly = SettingsShortcutPrefs.Mode.SETTINGS_KEY_ONLY
+        val launcherOnly = SettingsShortcutPrefs.Mode.LAUNCHER_ONLY
+
+        assertEquals(settingsOnly, global.next())
+        assertEquals(launcherOnly, settingsOnly.next())
+        assertEquals(global, launcherOnly.next())
+        assertEquals(global, SettingsShortcutPrefs.Mode.fromStorageValue(null))
+        assertEquals(settingsOnly, SettingsShortcutPrefs.Mode.fromStorageValue("settings_key_only"))
+        assertEquals(launcherOnly, SettingsShortcutPrefs.Mode.fromStorageValue("launcher_only"))
+
+        assertTrue(SettingsShortcutPrefs.shouldInterceptGlobalKey(global, KeyEvent.KEYCODE_MENU))
+        assertTrue(SettingsShortcutPrefs.shouldInterceptGlobalKey(global, KeyEvent.KEYCODE_SETTINGS))
+        assertTrue(SettingsShortcutPrefs.shouldInterceptSettingsHud(global))
+
+        assertFalse(SettingsShortcutPrefs.shouldInterceptGlobalKey(settingsOnly, KeyEvent.KEYCODE_MENU))
+        assertTrue(SettingsShortcutPrefs.shouldInterceptGlobalKey(settingsOnly, KeyEvent.KEYCODE_SETTINGS))
+        assertTrue(SettingsShortcutPrefs.shouldInterceptSettingsHud(settingsOnly))
+
+        assertFalse(SettingsShortcutPrefs.shouldInterceptGlobalKey(launcherOnly, KeyEvent.KEYCODE_MENU))
+        assertFalse(SettingsShortcutPrefs.shouldInterceptGlobalKey(launcherOnly, KeyEvent.KEYCODE_SETTINGS))
+        assertFalse(SettingsShortcutPrefs.shouldInterceptSettingsHud(launcherOnly))
     }
 
     @Test

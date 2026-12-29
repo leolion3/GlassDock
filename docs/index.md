@@ -1,6 +1,6 @@
 # Glass Dock for Fire TV
 
-!!! info "Version 1.3 adds mapping Fire TV buttons to webhooks (for Home Assistant, for instance) and fixes settings navigation and screensaver bugs. Please either continue using version v1.1 if limited on system resources, or upgrade to the more feature-rich v1.3. Auto-updates are enabled since v1.2"
+!!! info "Version 1.4.0 adds automatic Fire OS 6 & 7 support (boot auto-launch and a zero-polling logcat fallback for Home, Settings, Menu, and webhook keys when Amazon blocks third-party accessibility services) while keeping Fire OS 8 / Android TV uninterrupted. Version 1.3 added remote button webhooks and screensaver timeouts. Auto-updates are enabled since v1.2."
 
 A lightweight, ad-free, dark-glass custom launcher for Amazon Fire TV Sticks—complete with a
 built-in Settings Hub, automatic app categorization, and a rotating 1080p landscape screensaver powered by Bing.
@@ -294,7 +294,7 @@ adb shell pm trim-caches 1G
 
 !!! warning "Protected System Packages: Newer Fire TV hardware and Fire OS builds lock down certain core Amazon services (including the stock launcher and OTA updater) at the system level."
 
-If a command returns a `SecurityException` or refuses to disable a protected package, that's expected on unrooted devices. You can safely skip those — Glass Dock's Accessibility Service handles overriding the Home button without needing to disable the stock launcher.
+If a command returns a `SecurityException` or refuses to disable a protected package, that's expected on unrooted devices. You can safely skip those — Glass Dock overrides the Home button via its Accessibility Service on Fire OS 8 / Android TV, or automatically via its zero-polling logcat fallback on Fire OS 6 & 7, without needing to disable the stock launcher.
 
 ---
 
@@ -306,18 +306,27 @@ If a command returns a `SecurityException` or refuses to disable a protected pac
    ```bash
    adb install -r app-release.apk
    ```
-3. Grant Glass Dock permission to stay awake, draw over other apps, install in-app updates, intercept Fire TV Volume +/- keys, and redirect the **Home** button:
+3. Grant Glass Dock permission to stay awake, draw over other apps, install in-app updates, read Fire OS key/activity logs (`READ_LOGS`), and redirect the **Home** button:
    ```bash
    adb shell cmd package set-home-activity com.glassdock.launcher/.HomeActivity
    adb shell appops set com.glassdock.launcher SYSTEM_ALERT_WINDOW allow
+   # Fire OS 7+ / Android 8+:
    adb shell appops set com.glassdock.launcher REQUEST_INSTALL_PACKAGES allow
+   # Fire OS 6 (Android 7.1, API 25):
+   adb shell settings put secure install_non_market_apps 1
    adb shell pm grant com.glassdock.launcher android.permission.READ_LOGS
    adb shell dumpsys deviceidle whitelist +com.glassdock.launcher
    adb shell am set-standby-bucket com.glassdock.launcher active
    adb shell settings put secure accessibility_enabled 1
    adb shell settings put secure enabled_accessibility_services com.glassdock.launcher/com.glassdock.launcher.HomeRedirectService
+   adb shell am start -n com.glassdock.launcher/.HomeActivity
    ```
 4. Press the **Home** button on your Fire TV remote—Glass Dock will now take over.
+
+!!! info "Fire OS 6 & 7 Automatic Fallback"
+    On Fire OS 6 (e.g. Fire TV Stick 4K 1st Gen) and patched Fire OS 7 builds, Amazon blocks third-party Accessibility Services at the framework level (`AmazonA11yAuthorizerCallback`) and resets `accessibility_enabled` to `0` on reboot. When Glass Dock detects that `HomeRedirectService` is blocked, it automatically activates its zero-polling `LogcatRedirectService` (powered by `READ_LOGS`) and early boot receiver (`LOCKED_BOOT_COMPLETED`) to launch Glass Dock on startup and handle **Home**, **Settings**, **Menu**, screensaver, and webhook keys—while remaining completely inactive on Fire OS 8 / Android TV where Accessibility Services bind normally.
+
+    *Note:* On Fire OS 6/7 fallback mode, **Boot**, **Settings**, and **Menu** open immediately, while **Home** returns to Glass Dock after Android's built-in 5-second post-Home app-switch cooldown (`stopAppSwitches`). Running `am start -n com.glassdock.launcher/.HomeActivity` once after installation (handled automatically by `install.sh` / `install.ps1`) is required so Android removes the app from its initial stopped state and delivers boot broadcasts on restart.
 
 ### In-App Auto-Updates
 
@@ -340,11 +349,12 @@ Glass Dock's Accessibility Service can also intercept remote buttons and send no
 !!! note "Remapping Fire TV Volume +/- Keys"
     On Fire OS 8 over HDMI, Amazon intercepts physical **Volume +/-** before Android's Accessibility Service receives them, while **Mute** passes through natively. Granting `android.permission.READ_LOGS` (done automatically by `install.sh` / `install.ps1` or via `adb shell pm grant com.glassdock.launcher android.permission.READ_LOGS`) enables Glass Dock's zero-polling Fire OS volume monitor so physical **Volume +**, **Volume -**, and **Mute** can all be bound directly—even while streaming video. (If your remote's volume keys are programmed in IR-only mode for a TV/soundbar, disable Equipment Control for volume in Fire TV Settings or bind Rewind/FF, Channel +/-, or D-pad Long Press instead.)
 
-!!! tip "Remote Shortcuts"
-
-* **Menu button** (three lines `☰`): Opens the Glass Dock **Settings Hub** from anywhere (both on Home and inside other apps).
-* **Play/Pause button** (on Home screen): Launches the **Ambient Landscape Screensaver** immediately
-  (it also starts automatically after 3 minutes of inactivity).
+!!! tip "Remote Shortcuts & Settings Button Mode"
+    * **Settings (`⚙`) / Menu (`☰`) button:** Opens the Glass Dock **Settings Hub** from anywhere by default. If apps like **Plex**, **Kodi**, or **SmartTube** use the Menu button for in-app options, open **Settings Hub → Settings Button** to cycle between:
+        1. **Global: Settings & Menu** *(default)*
+        2. **Settings key only (pass Menu)** *(keeps `⚙` global, passes `☰` straight through to apps)*
+        3. **Glass Dock only (pass to apps)** *(passes both keys to other apps while still working on the Glass Dock Home screen)*
+    * **Play/Pause button** (on Home screen): Launches the **Ambient Landscape Screensaver** immediately (configurable idle timeout under **Settings Hub → Screensaver**, defaulting to 3 minutes).
 
 ---
 
@@ -358,7 +368,7 @@ persist.
 
 ### Home Button Isn't Redirecting?
 
-Verify that Fire OS bound the Accessibility Service:
+**On Fire OS 8 / Android TV / Google TV**, verify that the Accessibility Service is bound:
 
 ```bash
 adb shell "dumpsys accessibility | grep -i glassdock"
@@ -371,6 +381,14 @@ services**. If it isn't bound, reset it with:
 adb shell settings put secure enabled_accessibility_services ""
 adb shell settings put secure enabled_accessibility_services com.glassdock.launcher/com.glassdock.launcher.HomeRedirectService
 adb shell settings put secure accessibility_enabled 1
+```
+
+**On Fire OS 6 & patched Fire OS 7**, Amazon blocks third-party Accessibility Services (`dumpsys accessibility` shows `services:{}`), so Glass Dock uses `LogcatRedirectService` instead. Verify it is running and has `READ_LOGS`:
+
+```bash
+adb shell pm grant com.glassdock.launcher android.permission.READ_LOGS
+adb shell am start -n com.glassdock.launcher/.HomeActivity
+adb shell "dumpsys activity services com.glassdock.launcher | grep LogcatRedirectService"
 ```
 
 ### How to Revert to the Stock Amazon Launcher

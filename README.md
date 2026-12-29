@@ -32,7 +32,7 @@ KEYSTORE_FILE=glassdock-release.jks \
 KEY_ALIAS="glassdock" \
 KEYSTORE_PASSWORD="<store-password>" \
 KEY_PASSWORD="<key-password>" \
-./gradlew assembleRelease -PversionName=1.2.5
+./gradlew assembleRelease -PversionName=1.4.0
 
 ./install.sh --update --apk app/build/outputs/apk/release/app-release.apk
 ```

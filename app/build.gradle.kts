@@ -17,7 +17,7 @@ val resolvedVersionName: String = providers.gradleProperty("versionName")
     .orElse(providers.environmentVariable("VERSION_NAME"))
     .map { it.trim().removePrefix("v").removePrefix("V") }
     .filter { it.isNotEmpty() }
-    .orElse("1.2.0")
+    .orElse("1.4.0")
     .get()
 
 val resolvedVersionCode: Int = providers.gradleProperty("versionCode")

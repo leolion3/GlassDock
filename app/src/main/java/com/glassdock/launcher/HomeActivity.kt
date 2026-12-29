@@ -78,6 +78,7 @@ class HomeActivity : Activity() {
         setContentView(buildRoot())
         registerBackInterceptor()
         registerPackageChangeReceiver()
+        LogcatRedirectService.ensureStartedIfNeeded(this)
         applyPinnedApps(FavoritesStore.resolvePinnedApps(this, AppCatalog.coreLibraryApps))
         WeatherClient.fetchIfStaleAsync(this) { formatted ->
             if (!isFinishing && !isDestroyed) weatherText.text = formatted
@@ -89,6 +90,7 @@ class HomeActivity : Activity() {
     override fun onResume() {
         super.onResume()
         isActivityResumed = true
+        LogcatRedirectService.ensureStartedIfNeeded(this)
         resetIdleTimer()
         refreshPinnedAppsAsync()
         WeatherClient.fetchIfStaleAsync(this) { formatted ->

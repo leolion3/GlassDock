@@ -26,6 +26,7 @@ class UpdateVersionTest {
         assertTrue(UpdateVersion.isNewer("v1.2.0", "1.1.0"))
         assertTrue(UpdateVersion.isNewer("v2.0.0", "1.9.9"))
         assertTrue(UpdateVersion.isNewer("v1.2.1", "1.2.0"))
+        assertTrue(UpdateVersion.isNewer("v1.4.0", "1.3"))
         assertTrue(UpdateVersion.isNewer("v1.2.0", "1.2.0-dev.5"))
         assertTrue(UpdateVersion.isNewer("1.2.0-beta.2", "1.2.0-beta.1"))
 

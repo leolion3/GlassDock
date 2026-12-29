@@ -1,6 +1,8 @@
 package com.glassdock.launcher
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.AccessibilityServiceInfo
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Handler
@@ -8,6 +10,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityManager
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
@@ -58,7 +61,8 @@ class HomeRedirectService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         activeInstance = this
-        stockLauncherPackages = resolveStockLauncherPackages()
+        LogcatRedirectService.stop(this)
+        stockLauncherPackages = resolveStockLauncherPackages(this)
         WebhookMappingStore.reload(this)
         startVolumeKeyMonitorIfPermitted()
         noteUserActivity()
@@ -93,7 +97,7 @@ class HomeRedirectService : AccessibilityService() {
                 )
             }
 
-            if (isGlobalSettingsShortcutKey(event.keyCode)) {
+            if (SettingsShortcutPrefs.shouldInterceptGlobalKey(this, event.keyCode)) {
                 return@runCatching handleGlobalSettingsKey(event)
             }
 
@@ -268,7 +272,7 @@ class HomeRedirectService : AccessibilityService() {
     }
 
     private fun isTemporarilyPaused(): Boolean {
-        return SystemClock.elapsedRealtime() < pausedUntilMs.get()
+        return isTemporarilyPausedNow()
     }
 
     private fun isStockLauncher(pkg: String): Boolean {
@@ -276,11 +280,11 @@ class HomeRedirectService : AccessibilityService() {
     }
 
     private fun isPackageInstaller(pkg: String): Boolean {
-        return pkg.contains("packageinstaller", ignoreCase = true)
+        return Companion.isPackageInstaller(pkg)
     }
 
     private fun isStockScreensaver(pkg: String): Boolean {
-        return pkg in STOCK_SCREENSAVER_PACKAGES
+        return Companion.isStockScreensaver(pkg)
     }
 
     private fun noteUserActivity() {
@@ -327,54 +331,19 @@ class HomeRedirectService : AccessibilityService() {
     }
 
     private fun launchGlassDockScreensaver() {
-        val intent = Intent(this, ScreensaverActivity::class.java).apply {
-            addFlags(
-                Intent.FLAG_ACTIVITY_NEW_TASK or
-                    Intent.FLAG_ACTIVITY_SINGLE_TOP
-            )
-        }
-        runCatching { startActivity(intent) }
+        Companion.launchGlassDockScreensaver(this)
     }
 
     private fun isAllowedOverlay(className: String): Boolean {
-        return ALLOWED_OVERLAY_MARKERS.any { className.contains(it, ignoreCase = true) }
-    }
-
-    private fun resolveStockLauncherPackages(): Set<String> {
-        val homeIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
-        val resolved =
-            packageManager.queryIntentActivities(homeIntent, PackageManager.MATCH_DEFAULT_ONLY)
-        val discovered = resolved.mapNotNull { info ->
-            val act = info.activityInfo ?: return@mapNotNull null
-            val pkg = act.packageName ?: return@mapNotNull null
-            val cls = act.name.orEmpty()
-            if (isExcludedHomeCandidate(pkg, cls)) null else pkg
-        }.toSet()
-        return (KNOWN_STOCK_LAUNCHERS + discovered) - packageName
+        return Companion.isAllowedOverlay(className)
     }
 
     private fun launchGlassDock() {
-        val intent = Intent(this, HomeActivity::class.java).apply {
-            addFlags(
-                Intent.FLAG_ACTIVITY_NEW_TASK or
-                        Intent.FLAG_ACTIVITY_SINGLE_TOP or
-                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                        Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
-            )
-        }
-        startActivity(intent)
+        Companion.launchGlassDock(this)
     }
 
     private fun launchGlassDockSettings() {
-        val intent = Intent(this, SettingsHubActivity::class.java).apply {
-            addFlags(
-                Intent.FLAG_ACTIVITY_NEW_TASK or
-                        Intent.FLAG_ACTIVITY_SINGLE_TOP or
-                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                        Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
-            )
-        }
-        startActivity(intent)
+        Companion.launchGlassDockSettings(this)
     }
 
     companion object {
@@ -412,6 +381,15 @@ class HomeRedirectService : AccessibilityService() {
             ".SettingsActivity"
         )
 
+        private val SETTINGS_HUD_PACKAGES = setOf(
+            "com.amazon.tv.quicksettings"
+        )
+
+        private val SETTINGS_HUD_CLASSES = listOf(
+            ".hud.HudActivity",
+            "HudActivity"
+        )
+
         private val ALLOWED_OVERLAY_MARKERS = listOf(
             "Setting",
             "Menu",
@@ -435,15 +413,69 @@ class HomeRedirectService : AccessibilityService() {
         @Volatile
         private var activeInstance: HomeRedirectService? = null
 
+        fun isServiceConnected(): Boolean = activeInstance != null
+
+        fun isAccessibilityActive(context: Context): Boolean {
+            if (activeInstance != null) return true
+            val am = context.getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager
+                ?: return false
+            val enabled = runCatching {
+                am.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)
+            }.getOrNull().orEmpty()
+            return enabled.any { info ->
+                val svc = info.resolveInfo?.serviceInfo ?: return@any false
+                svc.packageName == context.packageName &&
+                    svc.name.endsWith(HomeRedirectService::class.java.simpleName)
+            }
+        }
+
         fun ensureVolumeMonitorStarted() {
             activeInstance?.startVolumeKeyMonitorIfPermitted()
         }
 
         fun refreshIdleScreensaverTimer() {
-            val service = activeInstance ?: return
-            service.handler.post {
-                service.noteUserActivity()
+            val service = activeInstance
+            if (service != null) {
+                service.handler.post {
+                    service.noteUserActivity()
+                }
+            } else {
+                LogcatRedirectService.refreshIdleScreensaverTimer()
             }
+        }
+
+        internal fun isTemporarilyPausedNow(): Boolean {
+            return SystemClock.elapsedRealtime() < pausedUntilMs.get()
+        }
+
+        internal fun isKeyCaptureActive(): Boolean = keyCaptureListener != null
+
+        internal fun consumeKeyCaptureIfActive(keyCode: Int): Boolean {
+            val listener = keyCaptureListener ?: return false
+            if (keyCode == KeyEvent.KEYCODE_BACK ||
+                keyCode == KeyEvent.KEYCODE_HOME ||
+                keyCode == KeyEvent.KEYCODE_POWER ||
+                keyCode == KeyEvent.KEYCODE_UNKNOWN
+            ) {
+                return false
+            }
+            keyCaptureListener = null
+            Handler(Looper.getMainLooper()).post { listener(keyCode) }
+            return true
+        }
+
+        internal fun resolveStockLauncherPackages(context: Context): Set<String> {
+            val homeIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+            val resolved = runCatching {
+                context.packageManager.queryIntentActivities(homeIntent, PackageManager.MATCH_DEFAULT_ONLY)
+            }.getOrNull().orEmpty()
+            val discovered = resolved.mapNotNull { info ->
+                val act = info.activityInfo ?: return@mapNotNull null
+                val pkg = act.packageName ?: return@mapNotNull null
+                val cls = act.name.orEmpty()
+                if (isExcludedHomeCandidate(pkg, cls)) null else pkg
+            }.toSet()
+            return (KNOWN_STOCK_LAUNCHERS + discovered) - context.packageName
         }
 
         internal fun isExcludedHomeCandidate(packageName: String, className: String): Boolean {
@@ -459,8 +491,64 @@ class HomeRedirectService : AccessibilityService() {
             }
         }
 
+        internal fun isSettingsHudActivity(packageName: String, className: String): Boolean {
+            if (packageName in SETTINGS_HUD_PACKAGES) return true
+            if (packageName == "com.amazon.tv.settings.v2") {
+                return SETTINGS_HUD_CLASSES.any { marker ->
+                    className.endsWith(marker, ignoreCase = true)
+                }
+            }
+            return false
+        }
+
+        internal fun isAllowedOverlay(className: String): Boolean {
+            return ALLOWED_OVERLAY_MARKERS.any { className.contains(it, ignoreCase = true) }
+        }
+
+        internal fun isPackageInstaller(pkg: String): Boolean {
+            return pkg.contains("packageinstaller", ignoreCase = true)
+        }
+
+        internal fun isStockScreensaver(pkg: String): Boolean {
+            return pkg in STOCK_SCREENSAVER_PACKAGES
+        }
+
         internal fun isGlobalSettingsShortcutKey(keyCode: Int): Boolean {
             return keyCode == KeyEvent.KEYCODE_MENU || keyCode == KeyEvent.KEYCODE_SETTINGS
+        }
+
+        internal fun launchGlassDock(context: Context) {
+            val intent = Intent(context, HomeActivity::class.java).apply {
+                addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                        Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+                )
+            }
+            runCatching { context.startActivity(intent) }
+        }
+
+        internal fun launchGlassDockSettings(context: Context) {
+            val intent = Intent(context, SettingsHubActivity::class.java).apply {
+                addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                        Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+                )
+            }
+            runCatching { context.startActivity(intent) }
+        }
+
+        internal fun launchGlassDockScreensaver(context: Context) {
+            val intent = Intent(context, ScreensaverActivity::class.java).apply {
+                addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP
+                )
+            }
+            runCatching { context.startActivity(intent) }
         }
 
         /**

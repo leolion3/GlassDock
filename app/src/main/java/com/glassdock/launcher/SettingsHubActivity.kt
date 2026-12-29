@@ -67,6 +67,7 @@ class SettingsHubActivity : Activity() {
     private var firstWebhookFocusView: View? = null
     private var updateSubtitleView: TextView? = null
     private var weatherSubtitleView: TextView? = null
+    private var settingsShortcutSubtitleView: TextView? = null
     private var webhooksSubtitleView: TextView? = null
     private var screensaverSubtitleView: TextView? = null
     private val webhookSlotViews = mutableMapOf<WebhookSlot, WebhookSlotViews>()
@@ -103,7 +104,9 @@ class SettingsHubActivity : Activity() {
         super.onResume()
         UpdateManager.addListener(updateListener)
         HomeRedirectService.ensureVolumeMonitorStarted()
+        LogcatRedirectService.ensureStartedIfNeeded(this)
         refreshWeatherSubtitle()
+        refreshSettingsShortcutSubtitle()
         refreshScreensaverSubtitle()
         refreshWebhooksUi()
     }
@@ -226,6 +229,7 @@ class SettingsHubActivity : Activity() {
         when (item.key) {
             KEY_UPDATE_CARD -> updateSubtitleView = subtitle
             KEY_WEATHER_CARD -> weatherSubtitleView = subtitle
+            KEY_SETTINGS_SHORTCUT_CARD -> settingsShortcutSubtitleView = subtitle
             KEY_WEBHOOKS_CARD -> webhooksSubtitleView = subtitle
             KEY_SCREENSAVER_CARD -> screensaverSubtitleView = subtitle
         }
@@ -281,6 +285,20 @@ class SettingsHubActivity : Activity() {
 
     private fun refreshWeatherSubtitle() {
         weatherSubtitleView?.text = weatherSubtitleText()
+    }
+
+    private fun cycleSettingsShortcutMode() {
+        val next = SettingsShortcutPrefs.cycleMode(this)
+        refreshSettingsShortcutSubtitle()
+        Toast.makeText(this, "Settings button: ${next.toastDescription}", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun settingsShortcutSubtitleText(): String {
+        return SettingsShortcutPrefs.getMode(this).label
+    }
+
+    private fun refreshSettingsShortcutSubtitle() {
+        settingsShortcutSubtitleView?.text = settingsShortcutSubtitleText()
     }
 
     private fun screensaverSubtitleText(): String {
@@ -1350,6 +1368,16 @@ class SettingsHubActivity : Activity() {
             onCustomClick = ::openUpdateDialog
         ),
         SettingsItem(
+            KEY_SETTINGS_SHORTCUT_CARD,
+            "settings",
+            "Settings Button",
+            settingsShortcutSubtitleText(),
+            "#818CF8",
+            "#4F46E5",
+            "#312E81",
+            onCustomClick = ::cycleSettingsShortcutMode
+        ),
+        SettingsItem(
             KEY_WEBHOOKS_CARD,
             "webhook",
             "Remote Webhooks",
@@ -1365,6 +1393,7 @@ class SettingsHubActivity : Activity() {
         const val EXTRA_OPEN_UPDATER = "open_updater"
         private const val KEY_UPDATE_CARD = "glassdock_updates"
         private const val KEY_WEATHER_CARD = "glassdock_weather"
+        private const val KEY_SETTINGS_SHORTCUT_CARD = "glassdock_settings_shortcut"
         private const val KEY_WEBHOOKS_CARD = "glassdock_webhooks"
         private const val KEY_SCREENSAVER_CARD = "glassdock_screensaver"
         private const val FIRE_TV_SETTINGS_PACKAGE = "com.amazon.tv.settings.v2"

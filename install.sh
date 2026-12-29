@@ -175,9 +175,15 @@ if ! adb install -r "$APK_TO_INSTALL"; then
 fi
 
 echo "==> Configuring Glass Dock as default launcher & enabling in-app auto-updates..."
+SDK_INT="$(adb shell getprop ro.build.version.sdk 2>/dev/null | tr -d '\r\n' || true)"
 adb shell cmd package set-home-activity com.glassdock.launcher/.HomeActivity >/dev/null 2>&1 || true
 adb shell appops set com.glassdock.launcher SYSTEM_ALERT_WINDOW allow >/dev/null 2>&1 || true
-adb shell appops set com.glassdock.launcher REQUEST_INSTALL_PACKAGES allow >/dev/null 2>&1 || true
+if [[ "$SDK_INT" =~ ^[0-9]+$ ]] && (( SDK_INT < 26 )); then
+  # Fire OS 6 (Android 7.1, API 25) uses install_non_market_apps instead of REQUEST_INSTALL_PACKAGES
+  adb shell settings put secure install_non_market_apps 1 >/dev/null 2>&1 || true
+else
+  adb shell appops set com.glassdock.launcher REQUEST_INSTALL_PACKAGES allow >/dev/null 2>&1 || true
+fi
 adb shell pm grant com.glassdock.launcher android.permission.READ_LOGS >/dev/null 2>&1 || true
 adb shell dumpsys deviceidle whitelist +com.glassdock.launcher >/dev/null 2>&1 || true
 adb shell am set-standby-bucket com.glassdock.launcher active >/dev/null 2>&1 || true
@@ -192,11 +198,24 @@ else
   NEW_SERVICES="${EXISTING_SERVICES}:${SERVICE_COMPONENT}"
 fi
 
-adb shell settings put secure accessibility_enabled 1
-adb shell settings put secure enabled_accessibility_services "$NEW_SERVICES"
+adb shell settings put secure accessibility_enabled 1 >/dev/null 2>&1 || true
+adb shell settings put secure enabled_accessibility_services "$NEW_SERVICES" >/dev/null 2>&1 || true
+
+# Launch Glass Dock once so it leaves Android's stopped state (required for BOOT_COMPLETED
+# and fallback logcat monitoring on Fire OS 6/7 where third-party accessibility is blocked).
+adb shell am start -n com.glassdock.launcher/.HomeActivity >/dev/null 2>&1 || true
+sleep 2
+
+if adb shell dumpsys accessibility 2>/dev/null | grep -q "HomeRedirectService"; then
+  echo "==> Active mode: Accessibility listener (HomeRedirectService)"
+elif adb shell dumpsys activity services com.glassdock.launcher 2>/dev/null | grep -q "LogcatRedirectService"; then
+  echo "==> Active mode: Fire OS 6/7 fallback listener (LogcatRedirectService + boot auto-launch)"
+else
+  echo "==> Note: Verify READ_LOGS or Accessibility permissions if Home/Settings redirect does not trigger."
+fi
 
 if [[ "$UPDATE_ONLY" == true ]]; then
-  echo "==> Done! Glass Dock has been updated (HomeRedirectService enabled)."
+  echo "==> Done! Glass Dock has been updated."
   exit 0
 fi
 
