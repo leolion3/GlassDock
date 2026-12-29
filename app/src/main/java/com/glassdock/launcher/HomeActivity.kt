@@ -91,6 +91,7 @@ class HomeActivity : Activity() {
         super.onResume()
         isActivityResumed = true
         LogcatRedirectService.ensureStartedIfNeeded(this)
+        LogcatRedirectService.dismissTransitionCover()
         resetIdleTimer()
         refreshPinnedAppsAsync()
         WeatherClient.fetchIfStaleAsync(this) { formatted ->

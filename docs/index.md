@@ -323,10 +323,14 @@ If a command returns a `SecurityException` or refuses to disable a protected pac
    ```
 4. Press the **Home** button on your Fire TV remote—Glass Dock will now take over.
 
-!!! info "Fire OS 6 & 7 Automatic Fallback"
-    On Fire OS 6 (e.g. Fire TV Stick 4K 1st Gen) and patched Fire OS 7 builds, Amazon blocks third-party Accessibility Services at the framework level (`AmazonA11yAuthorizerCallback`) and resets `accessibility_enabled` to `0` on reboot. When Glass Dock detects that `HomeRedirectService` is blocked, it automatically activates its zero-polling `LogcatRedirectService` (powered by `READ_LOGS`) and early boot receiver (`LOCKED_BOOT_COMPLETED`) to launch Glass Dock on startup and handle **Home**, **Settings**, **Menu**, screensaver, and webhook keys—while remaining completely inactive on Fire OS 8 / Android TV where Accessibility Services bind normally.
+!!! info "Fire OS 6 & 7 Automatic Fallback (3-Tier Home Handling)"
+    On Fire OS 6 (e.g. Fire TV Stick 4K 1st Gen) and patched Fire OS 7 builds, Amazon blocks third-party Accessibility Services at the framework level (`AmazonA11yAuthorizerCallback`) and resets `accessibility_enabled` to `0` on reboot. When Glass Dock detects that `HomeRedirectService` is blocked, it automatically activates its zero-polling `LogcatRedirectService` (powered by `READ_LOGS`) and early boot receiver (`LOCKED_BOOT_COMPLETED`)—while remaining completely inactive on Fire OS 8 / Android TV where Accessibility Services bind normally:
 
-    *Note:* On Fire OS 6/7 fallback mode, **Boot**, **Settings**, and **Menu** open immediately, while **Home** returns to Glass Dock after Android's built-in 5-second post-Home app-switch cooldown (`stopAppSwitches`). Running `am start -n com.glassdock.launcher/.HomeActivity` once after installation (handled automatically by `install.sh` / `install.ps1`) is required so Android removes the app from its initial stopped state and delivers boot broadcasts on restart.
+    1. **Tier 1 — Instant Home Key (~100 ms, optional):** Open **Settings Hub → Instant Home Key** *(shown only on Fire OS 6/7 fallback mode)* to bind any spare button (or **Long Press** on a media key like Rewind/FF) to jump directly to Glass Dock Home with zero delay (non-Home keys bypass Android's 5-second `stopAppSwitches()` timer).
+    2. **Tier 2 — Instant Dark-Glass Cover Overlay (< 20 ms):** Pressing the physical **Home** button immediately displays a lightweight full-screen Glass Dock cover overlay (using `SYSTEM_ALERT_WINDOW`) so Amazon's stock UI never flashes during Android's 5-second post-Home cooldown.
+    3. **Tier 3 — Automatic Post-Cooldown Redirect:** As soon as Android's 5-second `stopAppSwitches()` window clears (or immediately if overlays aren't granted), Glass Dock brings `HomeActivity` to the foreground and dismisses the cover seamlessly.
+
+    *Note:* **Boot**, **Settings**, and **Menu** always launch immediately on Fire OS 6/7. Running `am start -n com.glassdock.launcher/.HomeActivity` once after installation (handled automatically by `install.sh` / `install.ps1`) ensures Android removes the app from its initial stopped state and delivers boot broadcasts on restart.
 
 ### In-App Auto-Updates
 

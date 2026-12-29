@@ -7,13 +7,23 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.graphics.Color
+import android.graphics.PixelFormat
+import android.graphics.Typeface
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.SystemClock
+import android.provider.Settings
 import android.util.Log
+import android.view.Gravity
 import android.view.KeyEvent
+import android.view.View
+import android.view.WindowManager
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -45,6 +55,25 @@ class LogcatRedirectService : Service() {
         }
     )
 
+    private val homeShortcutInterceptor = KeyEventInterceptor(
+        scheduler = object : KeyEventInterceptor.DelayScheduler {
+            override fun schedule(delayMs: Long, action: () -> Unit): KeyEventInterceptor.Cancellable {
+                val runnable = Runnable(action)
+                handler.postDelayed(runnable, delayMs)
+                return object : KeyEventInterceptor.Cancellable {
+                    override fun cancel() {
+                        handler.removeCallbacks(runnable)
+                    }
+                }
+            }
+        },
+        onTrigger = {
+            handler.removeCallbacks(verifyHomeRedirect)
+            dismissCoverOverlay()
+            HomeRedirectService.launchGlassDock(this)
+        }
+    )
+
     private val keySynthesizer = FireOsLogcatFallbackMonitor.KeyPressSynthesizer(
         scheduler = object : KeyEventInterceptor.DelayScheduler {
             override fun schedule(delayMs: Long, action: () -> Unit): KeyEventInterceptor.Cancellable {
@@ -67,11 +96,16 @@ class LogcatRedirectService : Service() {
     private var stockLauncherPackages: Set<String> = emptySet()
 
     private var monitor: FireOsLogcatFallbackMonitor? = null
+    private var coverOverlayView: View? = null
     private var lastFocusedPackage: String? = null
     private var lastFocusedClass: String? = null
     private var lastHomeRedirectAtMs: Long = 0L
     private var lastSettingsRedirectAtMs: Long = 0L
     private var lastActivityUptimeMs: Long = SystemClock.uptimeMillis()
+
+    private val dismissCoverTimeout = Runnable {
+        dismissCoverOverlay()
+    }
 
     private val verifyHomeRedirect = Runnable {
         if (overlayActive.get() || HomeRedirectService.isTemporarilyPausedNow()) return@Runnable
@@ -129,10 +163,13 @@ class LogcatRedirectService : Service() {
         }
         monitor?.stop()
         monitor = null
+        dismissCoverOverlay()
         handler.removeCallbacks(verifyHomeRedirect)
         handler.removeCallbacks(idleScreensaverCheck)
+        handler.removeCallbacks(dismissCoverTimeout)
         keySynthesizer.reset()
         keyInterceptor.reset()
+        homeShortcutInterceptor.reset()
         super.onDestroy()
     }
 
@@ -214,6 +251,7 @@ class LogcatRedirectService : Service() {
         val cls = event.className
 
         if (HomeRedirectService.isStockScreensaver(pkg)) {
+            dismissCoverOverlay()
             if (ScreensaverPrefs.getTimeoutMs(this) > 0L &&
                 !ScreensaverActivity.isRunning &&
                 !ScreensaverPrefs.isMediaOrStreamingActive(this)
@@ -226,10 +264,12 @@ class LogcatRedirectService : Service() {
         if (HomeRedirectService.isPackageInstaller(pkg)) {
             overlayActive.set(true)
             handler.removeCallbacks(verifyHomeRedirect)
+            dismissCoverOverlay()
             return
         }
 
         if (HomeRedirectService.isSettingsHudActivity(pkg, cls)) {
+            dismissCoverOverlay()
             if (SettingsShortcutPrefs.shouldInterceptSettingsHud(this)) {
                 overlayActive.set(false)
                 handler.removeCallbacks(verifyHomeRedirect)
@@ -241,12 +281,14 @@ class LogcatRedirectService : Service() {
         if (!isStockLauncher(pkg)) {
             overlayActive.set(false)
             handler.removeCallbacks(verifyHomeRedirect)
+            dismissCoverOverlay()
             return
         }
 
         if (HomeRedirectService.isStockLauncherSettings(cls)) {
             overlayActive.set(false)
             handler.removeCallbacks(verifyHomeRedirect)
+            dismissCoverOverlay()
             triggerSettingsRedirect()
             return
         }
@@ -254,6 +296,7 @@ class LogcatRedirectService : Service() {
         if (HomeRedirectService.isAllowedOverlay(cls)) {
             overlayActive.set(true)
             handler.removeCallbacks(verifyHomeRedirect)
+            dismissCoverOverlay()
             return
         }
 
@@ -270,6 +313,7 @@ class LogcatRedirectService : Service() {
 
         if (HomeRedirectService.isKeyCaptureActive()) {
             keyInterceptor.reset()
+            homeShortcutInterceptor.reset()
             if (action == KeyEvent.ACTION_DOWN && repeatCount == 0) {
                 HomeRedirectService.consumeKeyCaptureIfActive(keyCode)
             }
@@ -277,6 +321,20 @@ class LogcatRedirectService : Service() {
         }
 
         runCatching {
+            // Tier 1 (Fire OS 6/7 zero-delay path): optional Instant Home Key binding.
+            // Non-Home keys never trigger Android's 5-second stopAppSwitches() cooldown.
+            val homeBinding = HomeShortcutPrefs.load(this)
+            if (homeBinding.isBound && homeBinding.keyCode == keyCode) {
+                homeShortcutInterceptor.handleKeyEvent(
+                    action = action,
+                    keyCode = keyCode,
+                    repeatCount = repeatCount,
+                    isCanceled = false,
+                    mappings = HomeShortcutPrefs.toInterceptorMappings(homeBinding)
+                )
+                return
+            }
+
             val mappings = WebhookMappingStore.activeMappingsForKey(this, keyCode)
             if (mappings.isNotEmpty()) {
                 keyInterceptor.handleKeyEvent(
@@ -296,6 +354,13 @@ class LogcatRedirectService : Service() {
                 return
             }
 
+            homeShortcutInterceptor.handleKeyEvent(
+                action = action,
+                keyCode = keyCode,
+                repeatCount = repeatCount,
+                isCanceled = false,
+                mappings = emptyList()
+            )
             keyInterceptor.handleKeyEvent(
                 action = action,
                 keyCode = keyCode,
@@ -310,6 +375,11 @@ class LogcatRedirectService : Service() {
         val now = SystemClock.uptimeMillis()
         if (now - lastHomeRedirectAtMs < REDIRECT_DEBOUNCE_MS) return
         lastHomeRedirectAtMs = now
+        // Tier 2 (Fire OS 6/7 fallback): show an instant dark-glass cover overlay (<20 ms)
+        // to hide the stock launcher during Android's 5-second stopAppSwitches() cooldown.
+        showCoverOverlayIfPermitted()
+        // Tier 3 (final fallback): launch HomeActivity immediately (for boot/non-Home events)
+        // and again right after Android's 5-second Home app-switch cooldown expires.
         HomeRedirectService.launchGlassDock(this)
         handler.removeCallbacks(verifyHomeRedirect)
         handler.postDelayed(verifyHomeRedirect, FIRST_VERIFY_DELAY_MS)
@@ -320,7 +390,87 @@ class LogcatRedirectService : Service() {
         val now = SystemClock.uptimeMillis()
         if (now - lastSettingsRedirectAtMs < REDIRECT_DEBOUNCE_MS) return
         lastSettingsRedirectAtMs = now
+        dismissCoverOverlay()
         HomeRedirectService.launchGlassDockSettings(this)
+    }
+
+    private fun showCoverOverlayIfPermitted() {
+        if (!runCatching { Settings.canDrawOverlays(this) }.getOrDefault(false)) return
+        handler.removeCallbacks(dismissCoverTimeout)
+        handler.postDelayed(dismissCoverTimeout, OVERLAY_MAX_DURATION_MS)
+        if (coverOverlayView != null) return
+
+        val wm = getSystemService(Context.WINDOW_SERVICE) as? WindowManager ?: return
+        val overlay = buildCoverOverlayView()
+        @Suppress("DEPRECATION")
+        val windowType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        } else {
+            WindowManager.LayoutParams.TYPE_PHONE
+        }
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            windowType,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+        }
+
+        val added = runCatching {
+            wm.addView(overlay, params)
+            true
+        }.getOrDefault(false)
+        if (added) {
+            coverOverlayView = overlay
+        }
+    }
+
+    private fun dismissCoverOverlay() {
+        handler.removeCallbacks(dismissCoverTimeout)
+        val view = coverOverlayView ?: return
+        coverOverlayView = null
+        val wm = getSystemService(Context.WINDOW_SERVICE) as? WindowManager ?: return
+        runCatching { wm.removeViewImmediate(view) }
+    }
+
+    private fun buildCoverOverlayView(): View {
+        val density = resources.displayMetrics.density
+        fun dp(v: Int): Int = (v * density + 0.5f).toInt()
+
+        val root = FrameLayout(this).apply {
+            background = UiTheme.backdrop()
+        }
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER
+            )
+        }
+        content.addView(TextView(this).apply {
+            text = "Glass Dock"
+            textSize = 30f
+            typeface = Typeface.create("sans-serif-light", Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+        })
+        content.addView(TextView(this).apply {
+            text = "Returning home…"
+            textSize = 14f
+            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+            setTextColor(Color.parseColor("#8FA0B5"))
+            gravity = Gravity.CENTER
+            setPadding(0, dp(8), 0, 0)
+        })
+        root.addView(content)
+        return root
     }
 
     private fun isStockLauncher(pkg: String): Boolean {
@@ -379,6 +529,7 @@ class LogcatRedirectService : Service() {
         // Android's PhoneWindowManager calls stopAppSwitches() for 5,000 ms after KEYCODE_HOME,
         // deferring background startActivity() calls on Fire OS 6/7 until the window expires.
         private const val POST_APP_SWITCH_COOLDOWN_DELAY_MS = 5_150L
+        private const val OVERLAY_MAX_DURATION_MS = 6_000L
         private const val BOOT_VERIFY_DELAY_MS = 1_500L
         private const val IDLE_POLL_INTERVAL_MS = 30_000L
         private const val MIN_IDLE_CHECK_MS = 1_000L
@@ -437,6 +588,13 @@ class LogcatRedirectService : Service() {
             val service = activeInstance ?: return
             service.handler.post {
                 service.noteUserActivity()
+            }
+        }
+
+        fun dismissTransitionCover() {
+            val service = activeInstance ?: return
+            service.handler.post {
+                service.dismissCoverOverlay()
             }
         }
     }

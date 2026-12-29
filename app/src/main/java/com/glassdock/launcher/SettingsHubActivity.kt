@@ -68,12 +68,14 @@ class SettingsHubActivity : Activity() {
     private var updateSubtitleView: TextView? = null
     private var weatherSubtitleView: TextView? = null
     private var settingsShortcutSubtitleView: TextView? = null
+    private var homeShortcutSubtitleView: TextView? = null
     private var webhooksSubtitleView: TextView? = null
     private var screensaverSubtitleView: TextView? = null
     private val webhookSlotViews = mutableMapOf<WebhookSlot, WebhookSlotViews>()
 
     private var updateDialog: Dialog? = null
     private var keyBindDialog: Dialog? = null
+    private var homeShortcutDialog: Dialog? = null
     private var screensaverDialog: Dialog? = null
     private var dialogStatusView: TextView? = null
     private var dialogNotesView: TextView? = null
@@ -107,6 +109,7 @@ class SettingsHubActivity : Activity() {
         LogcatRedirectService.ensureStartedIfNeeded(this)
         refreshWeatherSubtitle()
         refreshSettingsShortcutSubtitle()
+        refreshHomeShortcutSubtitle()
         refreshScreensaverSubtitle()
         refreshWebhooksUi()
     }
@@ -119,6 +122,8 @@ class SettingsHubActivity : Activity() {
 
     override fun onDestroy() {
         dismissKeyBindDialog()
+        homeShortcutDialog?.dismiss()
+        homeShortcutDialog = null
         screensaverDialog?.dismiss()
         screensaverDialog = null
         updateDialog?.dismiss()
@@ -230,6 +235,7 @@ class SettingsHubActivity : Activity() {
             KEY_UPDATE_CARD -> updateSubtitleView = subtitle
             KEY_WEATHER_CARD -> weatherSubtitleView = subtitle
             KEY_SETTINGS_SHORTCUT_CARD -> settingsShortcutSubtitleView = subtitle
+            KEY_HOME_SHORTCUT_CARD -> homeShortcutSubtitleView = subtitle
             KEY_WEBHOOKS_CARD -> webhooksSubtitleView = subtitle
             KEY_SCREENSAVER_CARD -> screensaverSubtitleView = subtitle
         }
@@ -299,6 +305,230 @@ class SettingsHubActivity : Activity() {
 
     private fun refreshSettingsShortcutSubtitle() {
         settingsShortcutSubtitleView?.text = settingsShortcutSubtitleText()
+    }
+
+    private fun homeShortcutSubtitleText(): String {
+        return HomeShortcutPrefs.formatSummary(HomeShortcutPrefs.load(this))
+    }
+
+    private fun refreshHomeShortcutSubtitle() {
+        homeShortcutSubtitleView?.text = homeShortcutSubtitleText()
+    }
+
+    private fun openHomeShortcutDialog() {
+        homeShortcutDialog?.dismiss()
+
+        val dialog = Dialog(this).apply {
+            requestWindowFeature(Window.FEATURE_NO_TITLE)
+            window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        }
+
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(28), dp(24), dp(28), dp(24))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(20).toFloat()
+                setColor(Color.parseColor("#F00C1322"))
+                setStroke(dp(1), Color.parseColor("#33FFFFFF"))
+            }
+            layoutParams = LinearLayout.LayoutParams(dp(520), LinearLayout.LayoutParams.WRAP_CONTENT)
+        }
+
+        card.addView(TextView(this).apply {
+            text = "Instant Home Key (Fire OS 6 / 7)"
+            textSize = 21f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(Color.WHITE)
+        })
+
+        card.addView(TextView(this).apply {
+            text = "Bind any spare button (or Long Press on a media key) to open Glass Dock Home immediately without Fire OS's 5-second Home cooldown. Physical Home still works with the instant dark-glass cover fallback."
+            textSize = 13f
+            setTextColor(Color.parseColor("#9FB0C4"))
+            setLineSpacing(dp(2).toFloat(), 1f)
+            setPadding(0, dp(8), 0, dp(14))
+        })
+
+        val statusView = TextView(this).apply {
+            textSize = 13.5f
+            typeface = Typeface.MONOSPACE
+            setTextColor(Color.parseColor("#93C5FD"))
+            setPadding(0, 0, 0, dp(18))
+        }
+        card.addView(statusView)
+
+        lateinit var triggerBtn: TextView
+
+        fun refreshDialogState() {
+            val binding = HomeShortcutPrefs.load(this)
+            statusView.text = if (binding.isBound) {
+                "Current: ${WebhookMappingStore.formatKeyName(binding.keyCode)} · ${binding.triggerMode.label}"
+            } else {
+                "Current: Not bound"
+            }
+            triggerBtn.text = binding.triggerMode.label
+            refreshHomeShortcutSubtitle()
+        }
+
+        val buttonRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END or Gravity.CENTER_VERTICAL
+        }
+
+        val bindBtn = buildDialogButton("Bind Key") {
+            openHomeShortcutKeyCapture { refreshDialogState() }
+        }.apply {
+            (layoutParams as LinearLayout.LayoutParams).marginEnd = dp(10)
+        }
+
+        triggerBtn = buildDialogButton(HomeShortcutPrefs.load(this).triggerMode.label) {
+            val current = HomeShortcutPrefs.load(this)
+            val nextMode = if (current.triggerMode == TriggerMode.SINGLE_PRESS) {
+                TriggerMode.LONG_PRESS
+            } else {
+                TriggerMode.SINGLE_PRESS
+            }
+            HomeShortcutPrefs.save(this, current.copy(triggerMode = nextMode))
+            refreshDialogState()
+            Toast.makeText(this, "Instant Home trigger: ${nextMode.label}", Toast.LENGTH_SHORT).show()
+        }.apply {
+            (layoutParams as LinearLayout.LayoutParams).marginEnd = dp(10)
+        }
+
+        val clearBtn = buildDialogButton("Clear") {
+            HomeShortcutPrefs.clear(this)
+            refreshDialogState()
+            Toast.makeText(this, "Instant Home Key cleared", Toast.LENGTH_SHORT).show()
+        }.apply {
+            (layoutParams as LinearLayout.LayoutParams).marginEnd = dp(10)
+        }
+
+        val closeBtn = buildDialogButton("Close") {
+            dialog.dismiss()
+        }
+
+        buttonRow.addView(bindBtn)
+        buttonRow.addView(triggerBtn)
+        buttonRow.addView(clearBtn)
+        buttonRow.addView(closeBtn)
+        card.addView(buttonRow)
+
+        dialog.setContentView(card)
+        dialog.setOnDismissListener {
+            homeShortcutDialog = null
+        }
+
+        refreshDialogState()
+        homeShortcutDialog = dialog
+        dialog.show()
+        dialog.window?.setLayout(dp(540), LinearLayout.LayoutParams.WRAP_CONTENT)
+        bindBtn.requestFocus()
+    }
+
+    private fun openHomeShortcutKeyCapture(onUpdated: () -> Unit) {
+        dismissKeyBindDialog()
+        val current = HomeShortcutPrefs.load(this)
+        val openedAtUptimeMs = SystemClock.uptimeMillis()
+        val capturedOnce = AtomicBoolean(false)
+
+        var dialogRef: Dialog? = null
+        fun completeCapture(code: Int) {
+            val sanitized = HomeShortcutPrefs.sanitizeKeyCode(code)
+            if (sanitized == KeyEvent.KEYCODE_UNKNOWN) return
+            if (!capturedOnce.compareAndSet(false, true)) return
+            HomeRedirectService.stopKeyCapture()
+            if (isFinishing || isDestroyed) return
+            val latest = HomeShortcutPrefs.load(this@SettingsHubActivity)
+            HomeShortcutPrefs.save(this@SettingsHubActivity, latest.copy(keyCode = sanitized))
+            onUpdated()
+            Toast.makeText(
+                this@SettingsHubActivity,
+                "Instant Home bound to ${KeyEvent.keyCodeToString(sanitized)}",
+                Toast.LENGTH_SHORT
+            ).show()
+            dialogRef?.dismiss()
+        }
+
+        val dialog = object : Dialog(this@SettingsHubActivity) {
+            override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+                if (event.action == KeyEvent.ACTION_DOWN) {
+                    if (event.downTime < openedAtUptimeMs || event.repeatCount > 0) {
+                        return true
+                    }
+                    val code = event.keyCode
+                    if (code == KeyEvent.KEYCODE_BACK) {
+                        dismiss()
+                        return true
+                    }
+                    if (HomeShortcutPrefs.sanitizeKeyCode(code) == KeyEvent.KEYCODE_UNKNOWN) {
+                        return false
+                    }
+                    completeCapture(code)
+                    return true
+                }
+                if (event.action == KeyEvent.ACTION_UP) {
+                    return true
+                }
+                return super.dispatchKeyEvent(event)
+            }
+        }.apply {
+            requestWindowFeature(Window.FEATURE_NO_TITLE)
+            window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        }
+        dialogRef = dialog
+
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(28), dp(24), dp(28), dp(24))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(20).toFloat()
+                setColor(Color.parseColor("#F00C1322"))
+                setStroke(dp(1), Color.parseColor("#38BDF8"))
+            }
+            layoutParams = LinearLayout.LayoutParams(dp(480), LinearLayout.LayoutParams.WRAP_CONTENT)
+        }
+
+        card.addView(TextView(this).apply {
+            text = "Bind Instant Home Key"
+            textSize = 20f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(Color.WHITE)
+        })
+
+        card.addView(TextView(this).apply {
+            text = "Current: ${WebhookMappingStore.formatKeyName(current.keyCode)}"
+            textSize = 13f
+            typeface = Typeface.MONOSPACE
+            setTextColor(Color.parseColor("#93C5FD"))
+            setPadding(0, dp(8), 0, dp(12))
+        })
+
+        card.addView(TextView(this).apply {
+            text = "Press any spare remote button now (e.g. Guide, Rewind, Fast Forward, Channel +/-) to open Glass Dock Home immediately."
+            textSize = 13.5f
+            setTextColor(Color.parseColor("#CBD5E1"))
+            setLineSpacing(dp(3).toFloat(), 1f)
+        })
+
+        card.addView(TextView(this).apply {
+            text = "Press Back to cancel"
+            textSize = 12f
+            setTextColor(Color.parseColor("#6E7C8E"))
+            setPadding(0, dp(18), 0, 0)
+        })
+
+        dialog.setContentView(card)
+        dialog.setOnDismissListener {
+            HomeRedirectService.stopKeyCapture()
+            keyBindDialog = null
+        }
+
+        HomeRedirectService.startKeyCapture(::completeCapture)
+        keyBindDialog = dialog
+        dialog.show()
+        dialog.window?.setLayout(dp(500), LinearLayout.LayoutParams.WRAP_CONTENT)
     }
 
     private fun screensaverSubtitleText(): String {
@@ -1227,7 +1457,9 @@ class SettingsHubActivity : Activity() {
         return hasFireSettings || Build.MANUFACTURER.equals("Amazon", ignoreCase = true)
     }
 
-    private fun buildSettingsItems(): List<SettingsItem> = listOf(
+    private fun buildSettingsItems(): List<SettingsItem> = buildList {
+        addAll(
+            listOf(
         SettingsItem(
             "wifi",
             "wifi",
@@ -1361,7 +1593,7 @@ class SettingsHubActivity : Activity() {
             KEY_UPDATE_CARD,
             "update",
             "Glass Dock Updates",
-            "v${UpdateManager.currentVersionName(this)} · Check GitHub Releases",
+            "v${UpdateManager.currentVersionName(this@SettingsHubActivity)} · Check GitHub Releases",
             "#34D399",
             "#047857",
             "#064E3B",
@@ -1387,13 +1619,30 @@ class SettingsHubActivity : Activity() {
             "#115E59",
             onCustomClick = ::focusWebhooksSection
         )
-    )
+            )
+        )
+        if (isFireTv && !HomeRedirectService.isAccessibilityActive(this@SettingsHubActivity)) {
+            add(
+                SettingsItem(
+                    KEY_HOME_SHORTCUT_CARD,
+                    "device",
+                    "Instant Home Key",
+                    homeShortcutSubtitleText(),
+                    "#38BDF8",
+                    "#0369A1",
+                    "#0C4A6E",
+                    onCustomClick = ::openHomeShortcutDialog
+                )
+            )
+        }
+    }
 
     companion object {
         const val EXTRA_OPEN_UPDATER = "open_updater"
         private const val KEY_UPDATE_CARD = "glassdock_updates"
         private const val KEY_WEATHER_CARD = "glassdock_weather"
         private const val KEY_SETTINGS_SHORTCUT_CARD = "glassdock_settings_shortcut"
+        private const val KEY_HOME_SHORTCUT_CARD = "glassdock_home_shortcut"
         private const val KEY_WEBHOOKS_CARD = "glassdock_webhooks"
         private const val KEY_SCREENSAVER_CARD = "glassdock_screensaver"
         private const val FIRE_TV_SETTINGS_PACKAGE = "com.amazon.tv.settings.v2"

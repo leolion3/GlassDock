@@ -403,6 +403,25 @@ class KeyWebhookTest {
     }
 
     @Test
+    fun homeShortcutPrefsSanitizesKeysAndBuildsInterceptorMappings() {
+        assertEquals(KeyEvent.KEYCODE_UNKNOWN, HomeShortcutPrefs.sanitizeKeyCode(KeyEvent.KEYCODE_HOME))
+        assertEquals(KeyEvent.KEYCODE_UNKNOWN, HomeShortcutPrefs.sanitizeKeyCode(KeyEvent.KEYCODE_BACK))
+        assertEquals(KeyEvent.KEYCODE_UNKNOWN, HomeShortcutPrefs.sanitizeKeyCode(KeyEvent.KEYCODE_POWER))
+        assertEquals(KeyEvent.KEYCODE_MEDIA_REWIND, HomeShortcutPrefs.sanitizeKeyCode(KeyEvent.KEYCODE_MEDIA_REWIND))
+
+        val unbound = HomeShortcutPrefs.Binding(KeyEvent.KEYCODE_UNKNOWN, TriggerMode.SINGLE_PRESS)
+        assertFalse(unbound.isBound)
+        assertTrue(HomeShortcutPrefs.toInterceptorMappings(unbound).isEmpty())
+
+        val bound = HomeShortcutPrefs.Binding(KeyEvent.KEYCODE_MEDIA_REWIND, TriggerMode.LONG_PRESS)
+        assertTrue(bound.isBound)
+        val mappings = HomeShortcutPrefs.toInterceptorMappings(bound)
+        assertEquals(1, mappings.size)
+        assertEquals(KeyEvent.KEYCODE_MEDIA_REWIND, mappings.first().keyCode)
+        assertEquals(TriggerMode.LONG_PRESS, mappings.first().triggerMode)
+    }
+
+    @Test
     fun webhookDispatcherSendsEmptyHttpPost() {
         var receivedMethod: String? = null
         var receivedBodyLength = -1
