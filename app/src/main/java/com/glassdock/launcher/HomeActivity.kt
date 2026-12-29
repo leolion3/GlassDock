@@ -91,7 +91,9 @@ class HomeActivity : Activity() {
         super.onResume()
         isActivityResumed = true
         LogcatRedirectService.ensureStartedIfNeeded(this)
-        LogcatRedirectService.dismissTransitionCover()
+        window.decorView.post {
+            LogcatRedirectService.dismissTransitionCover(delayAfterDrawMs = 300L)
+        }
         resetIdleTimer()
         refreshPinnedAppsAsync()
         WeatherClient.fetchIfStaleAsync(this) { formatted ->
@@ -99,6 +101,16 @@ class HomeActivity : Activity() {
         }
         UpdateManager.addListener(updateListener)
         UpdateManager.checkForUpdates(this)
+    }
+
+    override fun startActivity(intent: Intent?, options: Bundle?) {
+        LogcatRedirectService.noteIntentionalNavigation()
+        super.startActivity(intent, options)
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        LogcatRedirectService.showTransitionCoverOnUserLeave()
     }
 
     override fun onPause() {

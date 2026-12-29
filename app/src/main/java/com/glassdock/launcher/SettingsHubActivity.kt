@@ -107,11 +107,24 @@ class SettingsHubActivity : Activity() {
         UpdateManager.addListener(updateListener)
         HomeRedirectService.ensureVolumeMonitorStarted()
         LogcatRedirectService.ensureStartedIfNeeded(this)
+        window.decorView.post {
+            LogcatRedirectService.dismissTransitionCover(delayAfterDrawMs = 120L)
+        }
         refreshWeatherSubtitle()
         refreshSettingsShortcutSubtitle()
         refreshHomeShortcutSubtitle()
         refreshScreensaverSubtitle()
         refreshWebhooksUi()
+    }
+
+    override fun startActivity(intent: Intent?, options: Bundle?) {
+        LogcatRedirectService.noteIntentionalNavigation()
+        super.startActivity(intent, options)
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        LogcatRedirectService.showTransitionCoverOnUserLeave()
     }
 
     override fun onPause() {
@@ -1457,6 +1470,41 @@ class SettingsHubActivity : Activity() {
         return hasFireSettings || Build.MANUFACTURER.equals("Amazon", ignoreCase = true)
     }
 
+    private fun openAllFireTvSettings() {
+        val intent = resolveStockFireSettingsIntent()
+        if (intent == null) {
+            Toast.makeText(this, "Fire TV Settings could not be opened", Toast.LENGTH_SHORT).show()
+            return
+        }
+        // Pause launcher redirection so Amazon's stock Settings tab stays open while the user
+        // navigates to permission-gated pages (Display & Sounds, Preferences, Accessibility, Account).
+        // Pressing Home clears the pause immediately and returns to Glass Dock.
+        HomeRedirectService.pauseRedirectTemporarily(STOCK_SETTINGS_PAUSE_MS)
+        if (runCatching { startActivity(intent) }.isFailure) {
+            HomeRedirectService.clearTemporaryPause()
+            Toast.makeText(this, "Fire TV Settings could not be opened", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun resolveStockFireSettingsIntent(): Intent? {
+        val direct = Intent().setComponent(
+            ComponentName(FIRE_TV_LAUNCHER_PACKAGE, FIRE_TV_LAUNCHER_SETTINGS_CLASS)
+        )
+        val info = packageManager.resolveActivity(direct, 0)?.activityInfo ?: return null
+        if (!info.exported) return null
+        val permission = info.permission
+        if (permission != null && checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED) {
+            return null
+        }
+        return direct
+    }
+
+    private fun hasPermissionGatedFireSettings(): Boolean {
+        if (!isFireTv) return false
+        return resolveDirectIntent(DISPLAY_AND_SOUNDS_CLASS) == null &&
+            resolveStockFireSettingsIntent() != null
+    }
+
     private fun buildSettingsItems(): List<SettingsItem> = buildList {
         addAll(
             listOf(
@@ -1483,7 +1531,7 @@ class SettingsHubActivity : Activity() {
             "#A78BFA",
             "#7C3AED",
             "#4C1D95",
-            "com.amazon.tv.settings.v2.tv.display_sounds.DisplayAndSoundsActivity",
+            DISPLAY_AND_SOUNDS_CLASS,
             listOf(
                 Settings.ACTION_DISPLAY_SETTINGS,
                 Settings.ACTION_SOUND_SETTINGS
@@ -1621,6 +1669,20 @@ class SettingsHubActivity : Activity() {
         )
             )
         )
+        if (hasPermissionGatedFireSettings()) {
+            add(
+                SettingsItem(
+                    KEY_ALL_FIRE_SETTINGS_CARD,
+                    "display",
+                    "All Fire TV Settings",
+                    "Display, Preferences & Account",
+                    "#A78BFA",
+                    "#7C3AED",
+                    "#4C1D95",
+                    onCustomClick = ::openAllFireTvSettings
+                )
+            )
+        }
         if (isFireTv && !HomeRedirectService.isAccessibilityActive(this@SettingsHubActivity)) {
             add(
                 SettingsItem(
@@ -1643,9 +1705,16 @@ class SettingsHubActivity : Activity() {
         private const val KEY_WEATHER_CARD = "glassdock_weather"
         private const val KEY_SETTINGS_SHORTCUT_CARD = "glassdock_settings_shortcut"
         private const val KEY_HOME_SHORTCUT_CARD = "glassdock_home_shortcut"
+        private const val KEY_ALL_FIRE_SETTINGS_CARD = "glassdock_all_fire_settings"
         private const val KEY_WEBHOOKS_CARD = "glassdock_webhooks"
         private const val KEY_SCREENSAVER_CARD = "glassdock_screensaver"
+        private const val STOCK_SETTINGS_PAUSE_MS = 60_000L
         private const val FIRE_TV_SETTINGS_PACKAGE = "com.amazon.tv.settings.v2"
+        private const val DISPLAY_AND_SOUNDS_CLASS =
+            "com.amazon.tv.settings.v2.tv.display_sounds.DisplayAndSoundsActivity"
+        private const val FIRE_TV_LAUNCHER_PACKAGE = "com.amazon.tv.launcher"
+        private const val FIRE_TV_LAUNCHER_SETTINGS_CLASS =
+            "com.amazon.tv.launcher.ui.SettingsActivity"
         private val BLOCKED_SETTINGS_HOSTS = setOf(
             "com.amazon.tv.launcher",
             "com.amazon.firehomestarter"

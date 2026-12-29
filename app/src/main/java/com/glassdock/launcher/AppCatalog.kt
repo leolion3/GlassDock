@@ -267,6 +267,7 @@ object AppCatalog {
     }
 
     fun launch(context: Context, app: AppSpec) {
+        LogcatRedirectService.noteIntentionalNavigation()
         val pm = context.packageManager
         val intent = app.packages.firstNotNullOfOrNull { pkg ->
             pm.getLeanbackLaunchIntentForPackage(pkg) ?: pm.getLaunchIntentForPackage(pkg)

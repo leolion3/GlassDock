@@ -21,7 +21,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 class FireOsLogcatFallbackMonitor(
     private val context: Context,
     private val onActivityEvent: (ActivityEvent) -> Unit,
-    private val onKeyLogEvent: (KeyLogEvent) -> Unit
+    private val onKeyLogEvent: (KeyLogEvent) -> Unit,
+    private val onHomeButtonLogEvent: () -> Unit = {}
 ) {
 
     data class ActivityEvent(
@@ -134,6 +135,10 @@ class FireOsLogcatFallbackMonitor(
                 process.inputStream.bufferedReader().use { reader ->
                     while (running.get()) {
                         val line = reader.readLine() ?: break
+                        if (isHomeButtonPressLine(line)) {
+                            onHomeButtonLogEvent()
+                            continue
+                        }
                         val parsed = parseKeyLogLine(line) ?: continue
                         onKeyLogEvent(parsed)
                     }
@@ -266,7 +271,12 @@ class FireOsLogcatFallbackMonitor(
     companion object {
         private const val TAG = "GlassDockLogcatMon"
         private const val RESTART_BACKOFF_MS = 2_000L
-        private const val KEY_LOG_REGEX_FILTER = "Received keyCode:|Received Key name:"
+        private const val KEY_LOG_REGEX_FILTER =
+            "Received keyCode:|Received Key name:|getCustomHomeReceiver|HOME_PRESSED received|processHomeButtonPress"
+
+        private val HOME_PRESS_LOG_REGEX = Regex(
+            """getCustomHomeReceiver|HOME_PRESSED received|processHomeButtonPress"""
+        )
 
         // Matches: I/am_focused_activity: [0,com.amazon.tv.launcher/.ui.HomeActivity_vNext,bringingFoundTaskToFront]
         // and am_new_intent / am_resume_activity / wm_focused_activity / wm_new_intent / wm_resumed_activity
@@ -326,6 +336,10 @@ class FireOsLogcatFallbackMonitor(
             if (pkg.isEmpty() || rawCls.isEmpty()) return null
             val fullCls = if (rawCls.startsWith(".")) pkg + rawCls else rawCls
             return ActivityEvent(tag = tag, packageName = pkg, className = fullCls)
+        }
+
+        internal fun isHomeButtonPressLine(line: String): Boolean {
+            return HOME_PRESS_LOG_REGEX.containsMatchIn(line)
         }
 
         internal fun parseKeyLogLine(line: String): KeyLogEvent? {

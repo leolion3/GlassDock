@@ -1,5 +1,6 @@
 package com.glassdock.launcher
 
+import android.animation.ValueAnimator
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -7,9 +8,17 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.PixelFormat
+import android.graphics.RadialGradient
+import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -21,6 +30,7 @@ import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
 import android.view.WindowManager
+import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -97,6 +107,11 @@ class LogcatRedirectService : Service() {
 
     private var monitor: FireOsLogcatFallbackMonitor? = null
     private var coverOverlayView: View? = null
+    private var coverProgressFill: View? = null
+    private var coverProgressTrackWidthPx: Int = 0
+    private var coverProgressAnimator: ValueAnimator? = null
+    private var pendingCoverDismiss: Runnable? = null
+    private var coverVisible: Boolean = false
     private var lastFocusedPackage: String? = null
     private var lastFocusedClass: String? = null
     private var lastHomeRedirectAtMs: Long = 0L
@@ -104,7 +119,11 @@ class LogcatRedirectService : Service() {
     private var lastActivityUptimeMs: Long = SystemClock.uptimeMillis()
 
     private val dismissCoverTimeout = Runnable {
-        dismissCoverOverlay()
+        dismissCoverOverlay(immediate = true)
+    }
+
+    private val dismissCoverFadeFallback = Runnable {
+        dismissCoverOverlay(immediate = false)
     }
 
     private val verifyHomeRedirect = Runnable {
@@ -146,6 +165,7 @@ class LogcatRedirectService : Service() {
 
         stockLauncherPackages = HomeRedirectService.resolveStockLauncherPackages(this)
         ensureMonitorRunning()
+        prewarmCoverOverlayIfPermitted()
         noteUserActivity()
 
         if (intent?.getBooleanExtra(EXTRA_LAUNCH_HOME_ON_START, false) == true) {
@@ -163,10 +183,11 @@ class LogcatRedirectService : Service() {
         }
         monitor?.stop()
         monitor = null
-        dismissCoverOverlay()
+        detachCoverOverlay()
         handler.removeCallbacks(verifyHomeRedirect)
         handler.removeCallbacks(idleScreensaverCheck)
         handler.removeCallbacks(dismissCoverTimeout)
+        handler.removeCallbacks(dismissCoverFadeFallback)
         keySynthesizer.reset()
         keyInterceptor.reset()
         homeShortcutInterceptor.reset()
@@ -229,6 +250,9 @@ class LogcatRedirectService : Service() {
                 },
                 onKeyLogEvent = { keyEvent ->
                     handler.post { keySynthesizer.onRawKeyEvent(keyEvent) }
+                },
+                onHomeButtonLogEvent = {
+                    handler.post { handleEarlyHomePress() }
                 }
             )
         }
@@ -281,7 +305,14 @@ class LogcatRedirectService : Service() {
         if (!isStockLauncher(pkg)) {
             overlayActive.set(false)
             handler.removeCallbacks(verifyHomeRedirect)
-            dismissCoverOverlay()
+            if (pkg == packageName) {
+                // Keep the branded splash visible until Glass Dock's own activity finishes
+                // painting its first frame (and fades it out cleanly), with a safety fallback.
+                handler.removeCallbacks(dismissCoverFadeFallback)
+                handler.postDelayed(dismissCoverFadeFallback, OWN_ACTIVITY_COVER_FALLBACK_MS)
+            } else {
+                dismissCoverOverlay(immediate = true)
+            }
             return
         }
 
@@ -371,11 +402,25 @@ class LogcatRedirectService : Service() {
         }
     }
 
+    private fun handleEarlyHomePress() {
+        if (HomeRedirectService.isAccessibilityActive(this)) {
+            stopSelf()
+            return
+        }
+        noteUserActivity()
+        // An explicit Home press always exits any temporary stock-settings pause.
+        HomeRedirectService.clearTemporaryPause()
+        // Show the branded splash the instant Fire OS broadcasts HOME_PRESSED — before
+        // com.amazon.tv.launcher even resumes — so the stock launcher never flashes on screen.
+        overlayActive.set(false)
+        triggerHomeRedirect()
+    }
+
     private fun triggerHomeRedirect() {
         val now = SystemClock.uptimeMillis()
         if (now - lastHomeRedirectAtMs < REDIRECT_DEBOUNCE_MS) return
         lastHomeRedirectAtMs = now
-        // Tier 2 (Fire OS 6/7 fallback): show an instant dark-glass cover overlay (<20 ms)
+        // Tier 2 (Fire OS 6/7 fallback): show an instant branded splash overlay (<20 ms)
         // to hide the stock launcher during Android's 5-second stopAppSwitches() cooldown.
         showCoverOverlayIfPermitted()
         // Tier 3 (final fallback): launch HomeActivity immediately (for boot/non-Home events)
@@ -390,18 +435,18 @@ class LogcatRedirectService : Service() {
         val now = SystemClock.uptimeMillis()
         if (now - lastSettingsRedirectAtMs < REDIRECT_DEBOUNCE_MS) return
         lastSettingsRedirectAtMs = now
-        dismissCoverOverlay()
+        dismissCoverOverlay(immediate = true)
         HomeRedirectService.launchGlassDockSettings(this)
     }
 
-    private fun showCoverOverlayIfPermitted() {
-        if (!runCatching { Settings.canDrawOverlays(this) }.getOrDefault(false)) return
-        handler.removeCallbacks(dismissCoverTimeout)
-        handler.postDelayed(dismissCoverTimeout, OVERLAY_MAX_DURATION_MS)
+    private fun prewarmCoverOverlayIfPermitted() {
         if (coverOverlayView != null) return
-
+        if (!runCatching { Settings.canDrawOverlays(this) }.getOrDefault(false)) return
         val wm = getSystemService(Context.WINDOW_SERVICE) as? WindowManager ?: return
-        val overlay = buildCoverOverlayView()
+        val overlay = buildCoverOverlayView().apply {
+            visibility = View.GONE
+            alpha = 1f
+        }
         @Suppress("DEPRECATION")
         val windowType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
@@ -427,11 +472,105 @@ class LogcatRedirectService : Service() {
         }.getOrDefault(false)
         if (added) {
             coverOverlayView = overlay
+            coverVisible = false
         }
     }
 
-    private fun dismissCoverOverlay() {
+    private fun showCoverOverlayIfPermitted() {
+        if (!runCatching { Settings.canDrawOverlays(this) }.getOrDefault(false)) return
+        cancelPendingCoverDismiss()
+        handler.removeCallbacks(dismissCoverFadeFallback)
         handler.removeCallbacks(dismissCoverTimeout)
+        handler.postDelayed(dismissCoverTimeout, OVERLAY_MAX_DURATION_MS)
+
+        if (coverOverlayView == null) {
+            prewarmCoverOverlayIfPermitted()
+        }
+        val view = coverOverlayView ?: return
+        view.animate().cancel()
+        view.alpha = 1f
+        if (!coverVisible || view.visibility != View.VISIBLE) {
+            view.visibility = View.VISIBLE
+            coverVisible = true
+            restartCoverProgressAnimation()
+        }
+    }
+
+    private fun restartCoverProgressAnimation() {
+        val fill = coverProgressFill ?: return
+        val trackWidthPx = coverProgressTrackWidthPx
+        if (trackWidthPx <= 0) return
+        val startWidthPx = (12 * resources.displayMetrics.density + 0.5f).toInt()
+        coverProgressAnimator?.cancel()
+        coverProgressAnimator = ValueAnimator.ofInt(startWidthPx, trackWidthPx).apply {
+            duration = POST_APP_SWITCH_COOLDOWN_DELAY_MS + 300L
+            interpolator = DecelerateInterpolator(1.3f)
+            addUpdateListener { anim ->
+                val lp = fill.layoutParams
+                lp.width = anim.animatedValue as Int
+                fill.layoutParams = lp
+            }
+            start()
+        }
+    }
+
+    private fun cancelPendingCoverDismiss() {
+        pendingCoverDismiss?.let { handler.removeCallbacks(it) }
+        pendingCoverDismiss = null
+    }
+
+    private fun scheduleCoverDismissAfterDraw(delayMs: Long) {
+        cancelPendingCoverDismiss()
+        if (!coverVisible || coverOverlayView == null) return
+        if (delayMs <= 0L) {
+            dismissCoverOverlay(immediate = false)
+            return
+        }
+        val task = Runnable {
+            pendingCoverDismiss = null
+            dismissCoverOverlay(immediate = false)
+        }
+        pendingCoverDismiss = task
+        handler.postDelayed(task, delayMs)
+    }
+
+    private fun dismissCoverOverlay(immediate: Boolean = false) {
+        cancelPendingCoverDismiss()
+        handler.removeCallbacks(dismissCoverTimeout)
+        handler.removeCallbacks(dismissCoverFadeFallback)
+        coverProgressAnimator?.cancel()
+        coverProgressAnimator = null
+        val view = coverOverlayView ?: return
+        if (!coverVisible && view.visibility == View.GONE) return
+
+        if (immediate) {
+            hideCoverViewNow(view)
+            return
+        }
+
+        view.animate().cancel()
+        view.animate()
+            .alpha(0f)
+            .setDuration(COVER_FADE_OUT_MS)
+            .withEndAction { hideCoverViewNow(view) }
+            .start()
+    }
+
+    private fun hideCoverViewNow(view: View) {
+        view.animate().cancel()
+        view.visibility = View.GONE
+        view.alpha = 1f
+        coverVisible = false
+    }
+
+    private fun detachCoverOverlay() {
+        cancelPendingCoverDismiss()
+        handler.removeCallbacks(dismissCoverTimeout)
+        handler.removeCallbacks(dismissCoverFadeFallback)
+        coverProgressAnimator?.cancel()
+        coverProgressAnimator = null
+        coverVisible = false
+        coverProgressFill = null
         val view = coverOverlayView ?: return
         coverOverlayView = null
         val wm = getSystemService(Context.WINDOW_SERVICE) as? WindowManager ?: return
@@ -445,32 +584,206 @@ class LogcatRedirectService : Service() {
         val root = FrameLayout(this).apply {
             background = UiTheme.backdrop()
         }
+
+        // Subtle ambient radial glow matching Glass Dock branding
+        root.addView(
+            View(this).apply {
+                background = GradientDrawable().apply {
+                    gradientType = GradientDrawable.RADIAL_GRADIENT
+                    gradientRadius = dp(280).toFloat()
+                    colors = intArrayOf(
+                        Color.parseColor("#2B38BDF8"),
+                        Color.parseColor("#126366F1"),
+                        Color.TRANSPARENT
+                    )
+                }
+                layoutParams = FrameLayout.LayoutParams(dp(560), dp(560), Gravity.CENTER)
+            }
+        )
+
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
+            gravity = Gravity.CENTER_HORIZONTAL
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 Gravity.CENTER
             )
         }
-        content.addView(TextView(this).apply {
-            text = "Glass Dock"
-            textSize = 30f
-            typeface = Typeface.create("sans-serif-light", Typeface.BOLD)
-            setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER
-        })
-        content.addView(TextView(this).apply {
-            text = "Returning home…"
-            textSize = 14f
-            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
-            setTextColor(Color.parseColor("#8FA0B5"))
-            gravity = Gravity.CENTER
-            setPadding(0, dp(8), 0, 0)
-        })
+
+        // Official Glass Dock vector emblem (matching docs/static/img/favicon.svg)
+        content.addView(
+            GlassDockEmblemView(this).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(124), dp(124)).apply {
+                    bottomMargin = dp(22)
+                }
+            }
+        )
+
+        content.addView(
+            TextView(this).apply {
+                text = "Glass Dock"
+                textSize = 28f
+                letterSpacing = 0.04f
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                setTextColor(Color.WHITE)
+                gravity = Gravity.CENTER
+            }
+        )
+
+        // Sleek animated glass progress bar matching the Fire OS 6/7 transition window
+        val trackWidthPx = dp(180)
+        val trackHeightPx = dp(4)
+        val progressFill = View(this).apply {
+            background = GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(
+                    Color.parseColor("#4285F4"),
+                    Color.parseColor("#9B72CB"),
+                    Color.parseColor("#38BDF8")
+                )
+            ).apply {
+                cornerRadius = trackHeightPx / 2f
+            }
+            layoutParams = FrameLayout.LayoutParams(dp(12), FrameLayout.LayoutParams.MATCH_PARENT)
+        }
+
+        val progressTrack = FrameLayout(this).apply {
+            background = GradientDrawable().apply {
+                cornerRadius = trackHeightPx / 2f
+                setColor(Color.parseColor("#24FFFFFF"))
+            }
+            layoutParams = LinearLayout.LayoutParams(trackWidthPx, trackHeightPx).apply {
+                topMargin = dp(20)
+            }
+            addView(progressFill)
+        }
+        content.addView(progressTrack)
+        coverProgressFill = progressFill
+        coverProgressTrackWidthPx = trackWidthPx
+
         root.addView(content)
         return root
+    }
+
+    /**
+     * Crisp Canvas reproduction of the official Glass Dock emblem (`docs/static/img/favicon.svg`):
+     * dark-glass rounded square, radial glow, 4-point gradient star, and floating glass dock pill.
+     */
+    private class GlassDockEmblemView(context: Context) : View(context) {
+        private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+        private val starPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val pillFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(23, 255, 255, 255)
+        }
+        private val pillStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            color = Color.argb(61, 255, 255, 255)
+        }
+        private val tilePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val rect = RectF()
+        private val starPath = Path()
+
+        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+            super.onSizeChanged(w, h, oldw, oldh)
+            val s = minOf(w, h).toFloat()
+            if (s <= 0f) return
+            val ox = (w - s) / 2f
+            val oy = (h - s) / 2f
+            fun sx(v: Float) = ox + (v / 512f) * s
+            fun sy(v: Float) = oy + (v / 512f) * s
+
+            bgPaint.shader = LinearGradient(
+                sx(0f), sy(0f), sx(512f), sy(512f),
+                intArrayOf(
+                    Color.parseColor("#10203B"),
+                    Color.parseColor("#070E1A"),
+                    Color.parseColor("#030711")
+                ),
+                floatArrayOf(0f, 0.55f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            glowPaint.shader = RadialGradient(
+                sx(256f), sy(195f), (235f / 512f) * s,
+                intArrayOf(
+                    Color.argb(56, 56, 189, 248),
+                    Color.argb(20, 99, 102, 241),
+                    Color.TRANSPARENT
+                ),
+                floatArrayOf(0f, 0.6f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            borderPaint.strokeWidth = (8f / 512f) * s
+            borderPaint.shader = LinearGradient(
+                sx(0f), sy(20f), sx(0f), sy(492f),
+                Color.argb(61, 255, 255, 255),
+                Color.argb(15, 255, 255, 255),
+                Shader.TileMode.CLAMP
+            )
+            starPaint.shader = LinearGradient(
+                sx(130f), sy(78f), sx(382f), sy(330f),
+                intArrayOf(
+                    Color.parseColor("#4285F4"),
+                    Color.parseColor("#9B72CB"),
+                    Color.parseColor("#D96570")
+                ),
+                floatArrayOf(0f, 0.5f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            pillStrokePaint.strokeWidth = (5f / 512f) * s
+
+            starPath.reset()
+            starPath.moveTo(sx(256f), sy(78f))
+            starPath.quadTo(sx(256f), sy(204f), sx(382f), sy(204f))
+            starPath.quadTo(sx(256f), sy(204f), sx(256f), sy(330f))
+            starPath.quadTo(sx(256f), sy(204f), sx(130f), sy(204f))
+            starPath.quadTo(sx(256f), sy(204f), sx(256f), sy(78f))
+            starPath.close()
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            val s = minOf(width, height).toFloat()
+            if (s <= 0f) return
+            val ox = (width - s) / 2f
+            val oy = (height - s) / 2f
+            fun sx(v: Float) = ox + (v / 512f) * s
+            fun sy(v: Float) = oy + (v / 512f) * s
+            fun sr(v: Float) = (v / 512f) * s
+
+            // Dark glass rounded square + glow + border
+            rect.set(sx(16f), sy(16f), sx(496f), sy(496f))
+            canvas.drawRoundRect(rect, sr(108f), sr(108f), bgPaint)
+            canvas.drawRoundRect(rect, sr(108f), sr(108f), glowPaint)
+            rect.set(sx(20f), sy(20f), sx(492f), sy(492f))
+            canvas.drawRoundRect(rect, sr(104f), sr(104f), borderPaint)
+
+            // 4-point gradient star emblem
+            canvas.drawPath(starPath, starPaint)
+
+            // Floating glass dock pill
+            rect.set(sx(92f), sy(356f), sx(420f), sy(436f))
+            canvas.drawRoundRect(rect, sr(40f), sr(40f), pillFillPaint)
+            canvas.drawRoundRect(rect, sr(40f), sr(40f), pillStrokePaint)
+
+            // Dock tile accents
+            val tileR = sr(10f)
+            tilePaint.color = Color.parseColor("#38BDF8")
+            rect.set(sx(132f), sy(378f), sx(176f), sy(414f))
+            canvas.drawRoundRect(rect, tileR, tileR, tilePaint)
+
+            tilePaint.color = Color.parseColor("#3B82F6")
+            rect.set(sx(196f), sy(378f), sx(240f), sy(414f))
+            canvas.drawRoundRect(rect, tileR, tileR, tilePaint)
+
+            tilePaint.color = Color.parseColor("#EF4444")
+            rect.set(sx(260f), sy(378f), sx(304f), sy(414f))
+            canvas.drawRoundRect(rect, tileR, tileR, tilePaint)
+
+            tilePaint.color = Color.argb(217, 255, 255, 255)
+            canvas.drawCircle(sx(354f), sy(396f), sr(18f), tilePaint)
+        }
     }
 
     private fun isStockLauncher(pkg: String): Boolean {
@@ -529,17 +842,41 @@ class LogcatRedirectService : Service() {
         // Android's PhoneWindowManager calls stopAppSwitches() for 5,000 ms after KEYCODE_HOME,
         // deferring background startActivity() calls on Fire OS 6/7 until the window expires.
         private const val POST_APP_SWITCH_COOLDOWN_DELAY_MS = 5_150L
-        private const val OVERLAY_MAX_DURATION_MS = 6_000L
+        private const val OVERLAY_MAX_DURATION_MS = 7_000L
+        private const val OWN_ACTIVITY_COVER_FALLBACK_MS = 1_200L
+        private const val COVER_FADE_OUT_MS = 220L
         private const val BOOT_VERIFY_DELAY_MS = 1_500L
         private const val IDLE_POLL_INTERVAL_MS = 30_000L
         private const val MIN_IDLE_CHECK_MS = 1_000L
+
+        private const val INTENTIONAL_NAVIGATION_WINDOW_MS = 700L
 
         const val EXTRA_LAUNCH_HOME_ON_START = "launch_home_on_start"
 
         @Volatile
         private var activeInstance: LogcatRedirectService? = null
 
+        @Volatile
+        private var lastIntentionalNavigationAtMs: Long = 0L
+
         fun isRunning(): Boolean = activeInstance != null
+
+        fun noteIntentionalNavigation() {
+            lastIntentionalNavigationAtMs = SystemClock.uptimeMillis()
+        }
+
+        fun showTransitionCoverOnUserLeave() {
+            val service = activeInstance ?: return
+            if (SystemClock.uptimeMillis() - lastIntentionalNavigationAtMs < INTENTIONAL_NAVIGATION_WINDOW_MS) {
+                return
+            }
+            if (HomeRedirectService.isTemporarilyPausedNow()) return
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                service.showCoverOverlayIfPermitted()
+            } else {
+                service.handler.post { service.showCoverOverlayIfPermitted() }
+            }
+        }
 
         fun ensureStartedIfNeeded(
             context: Context,
@@ -591,10 +928,10 @@ class LogcatRedirectService : Service() {
             }
         }
 
-        fun dismissTransitionCover() {
+        fun dismissTransitionCover(delayAfterDrawMs: Long = 0L) {
             val service = activeInstance ?: return
             service.handler.post {
-                service.dismissCoverOverlay()
+                service.scheduleCoverDismissAfterDraw(delayAfterDrawMs)
             }
         }
     }

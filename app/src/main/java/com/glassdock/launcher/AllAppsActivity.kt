@@ -1,6 +1,7 @@
 package com.glassdock.launcher
 
 import android.app.Activity
+import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
 import android.os.Bundle
@@ -39,6 +40,16 @@ class AllAppsActivity : Activity() {
         super.onResume()
         isRunning = true
         loadAppsAsync()
+    }
+
+    override fun startActivity(intent: Intent?, options: Bundle?) {
+        LogcatRedirectService.noteIntentionalNavigation()
+        super.startActivity(intent, options)
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        LogcatRedirectService.showTransitionCoverOnUserLeave()
     }
 
     override fun onPause() {

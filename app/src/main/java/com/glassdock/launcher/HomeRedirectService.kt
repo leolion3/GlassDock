@@ -562,6 +562,10 @@ class HomeRedirectService : AccessibilityService() {
             pausedUntilMs.accumulateAndGet(targetUntil, ::maxOf)
         }
 
+        fun clearTemporaryPause() {
+            pausedUntilMs.set(0L)
+        }
+
         /**
          * Captures the next hardware remote key directly inside AccessibilityService.onKeyEvent
          * (including system-level keys such as VOLUME_UP, VOLUME_DOWN, VOLUME_MUTE, and SETTINGS)

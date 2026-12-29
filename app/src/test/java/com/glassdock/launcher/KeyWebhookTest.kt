@@ -283,6 +283,21 @@ class KeyWebhookTest {
             null,
             FireOsLogcatFallbackMonitor.parseKeyLogLine("I/FireTVKeyPolicyManager: Dynamic key mapping has been enabled")
         )
+        assertTrue(
+            FireOsLogcatFallbackMonitor.isHomeButtonPressLine(
+                "I/OZ-DCS:HomePressReceiver: DCS amazon.intent.action.HOME_PRESSED received, DCS started"
+            )
+        )
+        assertTrue(
+            FireOsLogcatFallbackMonitor.isHomeButtonPressLine(
+                "I/OZ-DCS:JavaControlApiHandler: processHomeButtonPress"
+            )
+        )
+        assertFalse(
+            FireOsLogcatFallbackMonitor.isHomeButtonPressLine(
+                "I/OZ-DCS:KeyPressReceiver: Received keyCode: KEYCODE_MENU"
+            )
+        )
     }
 
     @Test
